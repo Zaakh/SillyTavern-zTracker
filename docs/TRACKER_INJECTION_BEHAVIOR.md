@@ -30,6 +30,8 @@ The injected chat shape is primarily controlled by these settings and runtime hi
 7. zTracker prefers a host-confirmed solo reply label over history inference when SillyTavern already exposes the active assistant speaker for the current chat.
 
 8. The snapshot text comes from the Module's transform preset. New Modules and the shipped templates select **Flat**, which injects `[<Module name>` + one `key: value` line per field + `]` and is never code-fenced; existing Modules keep the preset they already selected.
+9. Injection works on a clone of the chat, but host Symbol-keyed marks (e.g. Summarize's ignore mark) are copied back onto each message, its `extra` and its `source.extra`, so exclusions set by earlier interceptors still apply. Marks nested deeper are not preserved. A marked message that holds a snapshot still has the snapshot embedded.
+
 ## Behavior matrix
 
 | Context | Resulting injected shape | Virtual-character effect |

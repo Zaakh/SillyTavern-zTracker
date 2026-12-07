@@ -760,6 +760,103 @@ describe('includeZTrackerMessages', () => {
     expect(result[1]).not.toHaveProperty('name');
   });
 
+  it('preserves Symbol-keyed properties on messages and extra when injecting snapshots', () => {
+    const ignoreMark = Symbol('ignore');
+    const messageMark = Symbol('messageMark');
+    const trackedMessage = buildMessageWithTracker({ id: 1 });
+    const messages = [
+      {
+        ...trackedMessage,
+        [messageMark]: true,
+        extra: {
+          ...trackedMessage.extra,
+          [ignoreMark]: true,
+        },
+      },
+      { content: 'current', role: 'user' },
+    ];
+
+    const result = includeZTrackerMessages(messages as any, makeSettings(1)) as any[];
+
+    expect(result).toHaveLength(3);
+    expect(result[1].content).toContain('Tracker:');
+    expect(result[0][messageMark]).toBe(true);
+    expect(result[0].extra[ignoreMark]).toBe(true);
+  });
+
+  it('preserves Symbol-keyed properties on source.extra', () => {
+    const ignoreMark = Symbol('ignore');
+    const messageMark = Symbol('messageMark');
+    const messages = [
+      {
+        role: 'assistant',
+        content: 'base',
+        [messageMark]: true,
+        source: {
+          extra: {
+            [EXTENSION_KEY]: {
+              [CHAT_MESSAGE_SCHEMA_VALUE_KEY]: { id: 1 },
+            },
+            [ignoreMark]: true,
+          },
+        },
+      },
+      { content: 'current', role: 'user' },
+    ];
+
+    const result = includeZTrackerMessages(messages as any, makeSettings(1)) as any[];
+
+    expect(result).toHaveLength(3);
+    expect(result[0][messageMark]).toBe(true);
+    expect(result[0].source.extra[ignoreMark]).toBe(true);
+  });
+
+  it('preserves marks when no message has a snapshot', () => {
+    const mark = Symbol('ignore');
+    const messages = [{ role: 'user', content: 'a', extra: { [mark]: true } }];
+    const result = includeZTrackerMessages(messages as any, makeSettings(1)) as any[];
+    expect(result[0].extra[mark]).toBe(true);
+  });
+
+  it('preserves marks (including non-enumerable) when name promotion returns a new object', () => {
+    const mark = Symbol('hidden');
+    const make = (extra: object) => {
+      const m: any = { role: 'assistant', content: 'a', ...extra };
+      Object.defineProperty(m, mark, { value: true, enumerable: false });
+      return m;
+    };
+    const messages = [make({ source: { name: 'Alice' } }), make({ name: 'assistant' })];
+    const result = includeZTrackerMessages(messages as any, makeSettings(0)) as any[];
+    expect(result[0].name).toBe('Alice');
+    expect(result[0][mark]).toBe(true);
+    expect(result[1]).not.toHaveProperty('name');
+    expect(result[1][mark]).toBe(true);
+  });
+
+  it('keeps marks over two Module passes and keeps the embedded-snapshot marker', () => {
+    const mark = Symbol('ignore');
+    const tracked = buildMessageWithTracker({ id: 1 });
+    const messages = [{ ...tracked, extra: { ...tracked.extra, [mark]: true } }, { content: 'current', role: 'user' }];
+    const pass1 = includeZTrackerMessages(messages as any, makeSettings(1)) as any[];
+    const pass2 = includeZTrackerMessages(pass1 as any, makeSettings(0)) as any[];
+    expect(pass2[0].extra[mark]).toBe(true);
+    const normalized = normalizeTrackerGenerationConversationRoles(pass2 as any, {
+      trackerGenerationConversationRoleMode: 'all_assistant',
+    }) as any[];
+    expect(normalized[1].content).toContain('Tracker:');
+    expect(normalized[1].role).toBe('user');
+  });
+
+  it('still embeds the snapshot of an ignore-marked message and keeps its mark', () => {
+    const mark = Symbol('ignore');
+    const tracked = buildMessageWithTracker({ id: 1 });
+    const messages = [{ ...tracked, extra: { ...tracked.extra, [mark]: true } }, { content: 'current', role: 'user' }];
+    const result = includeZTrackerMessages(messages as any, makeSettings(1)) as any[];
+    expect(result).toHaveLength(3);
+    expect(result[1].content).toContain('Tracker:');
+    expect(result[0].extra[mark]).toBe(true);
+  });
+
   it('leaves messages untouched when no trackers are found', () => {
     const messages = [
       { content: 'first', role: 'user' },

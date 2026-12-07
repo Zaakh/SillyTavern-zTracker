@@ -59,6 +59,36 @@ function isRecord(value: unknown): value is Record<string, any> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
+function copyOwnSymbolProperties(source: object, target: object): void {
+  for (const symbol of Object.getOwnPropertySymbols(source)) {
+    const descriptor = Object.getOwnPropertyDescriptor(source, symbol);
+    if (descriptor) {
+      Object.defineProperty(target, symbol, descriptor);
+    }
+  }
+}
+
+// structuredClone drops Symbol-keyed properties, which host extensions use as per-generation marks
+// (e.g. extra[context.symbols.ignore] from Summarize). Restore them on the cloned message.
+// shortcut: only message, extra and source.extra are covered, copy deeper levels if a host marks them.
+function restoreSymbolProperties(original: unknown, clone: unknown): void {
+  if (!isRecord(original) || !isRecord(clone)) {
+    return;
+  }
+
+  copyOwnSymbolProperties(original, clone);
+
+  if (isRecord(original.extra) && isRecord(clone.extra)) {
+    copyOwnSymbolProperties(original.extra, clone.extra);
+  }
+
+  const originalSourceExtra = isRecord(original.source) ? original.source.extra : undefined;
+  const cloneSourceExtra = isRecord(clone.source) ? clone.source.extra : undefined;
+  if (isRecord(originalSourceExtra) && isRecord(cloneSourceExtra)) {
+    copyOwnSymbolProperties(originalSourceExtra, cloneSourceExtra);
+  }
+}
+
 function hasOwnRecordKey(record: Record<string, any>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(record, key);
 }
@@ -580,21 +610,24 @@ export function includeZTrackerMessages<T extends Message | ChatMessage>(
   const moduleId = options.moduleId ?? DEFAULT_MODULE_ID;
   // SillyTavern sometimes keeps speaker attribution only on source.name.
   // Promote it onto cloned chat turns so instruct-mode prompt assembly can still emit named dialogue.
-  const copyMessages = structuredClone(messages).map((message: T) => {
+  const copyMessages = structuredClone(messages).map((message: T, index: number) => {
     const existingName = normalizePromptSpeakerName((message as any).name);
     const sourceName = normalizePromptSpeakerName((message as any).source?.name);
     const speakerName = existingName ?? sourceName;
 
+    let result: T = message;
     if (speakerName) {
-      return (message as any).name === speakerName ? message : ({ ...message, name: speakerName } as T);
-    }
-
-    if (typeof (message as any).name === 'string' && isGenericRoleSpeakerName((message as any).name)) {
+      if ((message as any).name !== speakerName) {
+        result = { ...message, name: speakerName } as T;
+      }
+    } else if (typeof (message as any).name === 'string' && isGenericRoleSpeakerName((message as any).name)) {
       const { name: _discardedName, ...messageWithoutRoleName } = message as any;
-      return messageWithoutRoleName as T;
+      result = messageWithoutRoleName as T;
     }
 
-    return message;
+    // Restore onto the returned object: spread/rest above would drop non-enumerable Symbols.
+    restoreSymbolProperties(messages[index], result);
+    return result;
   });
   const embedRole = resolveEmbeddedTrackerRole(settings);
   const configuredAssistantReplyLabel =
