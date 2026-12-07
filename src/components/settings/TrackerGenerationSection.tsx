@@ -4,6 +4,7 @@ import { TrackerModule, TrackerModuleSettings } from '../../config.js';
 import type { SchemaDialectFinding } from './schema-editor-state.js';
 import { GenerationBehaviorSection } from './GenerationBehaviorSection.js';
 import { GenerationPromptTemplatesSection } from './GenerationPromptTemplatesSection.js';
+import { PostGenerationScriptSection } from './PostGenerationScriptSection.js';
 import { IncludeModulesSection } from './IncludeModulesSection.js';
 import { SchemaPresetSection } from './SchemaPresetSection.js';
 import type { SettingsUpdateAndRefresh } from './settings-shared.js';
@@ -15,6 +16,7 @@ export const TrackerGenerationSection: FC<{
   settings: TrackerModuleSettings;
   selectedModule: TrackerModule;
   updateAndRefresh: SettingsUpdateAndRefresh;
+  updateSelectedModule: (updater: (module: TrackerModule) => void) => void;
   schemaPresetItems: PresetItem[];
   currentChatSchemaPresetKey?: string;
   currentChatSchemaPresetLabel?: string;
@@ -61,6 +63,7 @@ export const TrackerGenerationSection: FC<{
   settings,
   selectedModule,
   updateAndRefresh,
+  updateSelectedModule,
   schemaPresetItems,
   currentChatSchemaPresetKey,
   currentChatSchemaPresetLabel,
@@ -107,6 +110,8 @@ export const TrackerGenerationSection: FC<{
   return (
     <>
       <GenerationBehaviorSection settings={settings} updateAndRefresh={updateAndRefresh} />
+
+      <PostGenerationScriptSection selectedModule={selectedModule} updateModule={updateSelectedModule} />
 
       <IncludeModulesSection settings={settings} selectedModule={selectedModule} updateAndRefresh={updateAndRefresh} />
 

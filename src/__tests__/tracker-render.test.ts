@@ -7,6 +7,7 @@ import { jest } from '@jest/globals';
 import { createDefaultTrackerModule } from '../config.js';
 import {
   renderTracker,
+  getTrackerModuleRecord,
   CHAT_MESSAGE_MODULES_KEY,
   CHAT_MESSAGE_SCHEMA_VALUE_KEY,
   CHAT_MESSAGE_SCHEMA_HTML_KEY,
@@ -462,5 +463,50 @@ describe('renderTracker', () => {
         ?.classList.contains('is-pending-redaction'),
     ).toBe(true);
     expect(document.querySelector('.ztracker-array-item-regenerate-button')?.textContent).toBe('Alice');
+  });
+
+  describe('after-generation script', () => {
+    const imgTemplate = '{{#if scriptResult}}<img class="out" src="{{scriptResult}}">{{/if}}<i>{{scriptResult}}</i>';
+    const render = (scriptResult: string | undefined, script?: { script: string; enabled: boolean }) => {
+      const context: any = createContext();
+      const record = context.chat[0].extra[EXTENSION_KEY];
+      record[CHAT_MESSAGE_SCHEMA_HTML_KEY] = imgTemplate;
+      // Legacy-shaped records only migrate known keys, so write the result onto the migrated per-Module record.
+      if (scriptResult !== undefined) getTrackerModuleRecord(context.chat[0], DEFAULT_MODULE_ID)!.scriptResult = scriptResult;
+      const module = { ...createDefaultTrackerModule({ id: DEFAULT_MODULE_ID, name: 'Scene' }), postGenerationScript: script };
+      renderTracker(0, { context, document, handlebars: Handlebars, settings: { modules: [module] } as any });
+    };
+
+    it('renders a strict template with no result', () => {
+      render(undefined);
+      expect(document.querySelector('.mes_ztracker i')?.textContent).toBe('');
+      expect(document.querySelector('.out')).toBeNull();
+    });
+
+    it('renders a safe result as an image and drops an unsafe one', () => {
+      render('user/images/a.png');
+      expect(document.querySelector('.out')?.getAttribute('src')).toBe('user/images/a.png');
+      render('https://other.example/x.png');
+      expect(document.querySelector('.out')).toBeNull();
+    });
+
+    it('spins the Run script control while the injected predicate reports a running script', () => {
+      const context: any = createContext();
+      const module = { ...createDefaultTrackerModule({ id: DEFAULT_MODULE_ID, name: 'Scene' }), postGenerationScript: { script: '/echo', enabled: true } };
+      renderTracker(0, { context, document, handlebars: Handlebars, settings: { modules: [module] } as any, isScriptRunning: () => true });
+      expect(document.querySelector('.ztracker-run-script-button')?.classList.contains('spinning')).toBe(true);
+    });
+
+    it('shows the Run script control only for an enabled, non-empty script', () => {
+      const has = () => document.querySelector('.ztracker-run-script-button') !== null;
+      render(undefined, { script: '/echo hi', enabled: true });
+      expect(has()).toBe(true);
+      render(undefined, { script: '/echo hi', enabled: false });
+      expect(has()).toBe(false);
+      render(undefined, { script: '  ', enabled: true });
+      expect(has()).toBe(false);
+      render(undefined);
+      expect(has()).toBe(false);
+    });
   });
 });

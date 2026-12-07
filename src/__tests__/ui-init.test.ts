@@ -52,6 +52,7 @@ function createUiInitActions(overrides: Record<string, unknown> = {}) {
     generateTracker: jest.fn(),
     editTracker: jest.fn(),
     showWorldInfoReport: jest.fn(),
+    runPostGenerationScript: jest.fn(),
     deleteTracker: jest.fn(),
     generateTrackerPart: jest.fn(),
     generateTrackerArrayItem: jest.fn(),
@@ -346,6 +347,25 @@ describe('initializeGlobalUI parts menu portal cleanup', () => {
 
     expect(actions.showWorldInfoReport).toHaveBeenCalledTimes(2);
     expect(actions.showWorldInfoReport).toHaveBeenCalledWith(4);
+  });
+
+  test('Run script click and Enter run the script for the owning message and Module (it reads stored data at run time)', async () => {
+    const { actions } = await initializeTrackerActionHarness();
+    installChatMessageDom(5, {
+      innerHtml: `
+        <div class="mes_text">Message 5</div>
+        <div class="mes_ztracker" data-ztracker-module="agenda">
+          <div class="ztracker-run-script-button" role="button" tabindex="0"></div>
+        </div>
+      `,
+    });
+    const button = document.querySelector('.ztracker-run-script-button')!;
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+
+    expect(actions.runPostGenerationScript).toHaveBeenCalledTimes(2);
+    expect(actions.runPostGenerationScript).toHaveBeenCalledWith(5, 'agenda');
   });
 
   test('delegates the tracker delete button to deleteTracker for the owning message', async () => {

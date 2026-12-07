@@ -335,10 +335,17 @@
 
 .mes_ztracker_button.spinning,
 .ztracker-regenerate-button.spinning,
+.ztracker-run-script-button.spinning,
 .ztracker-part-regenerate-button.spinning,
 .ztracker-array-item-regenerate-button.spinning,
 .ztracker-array-item-field-regenerate-button.spinning {
   animation: spin 2s linear infinite;
+}
+
+.mes_ztracker .ztracker-script-image {
+  display: block;
+  max-width: 100%;
+  max-height: 50vh;
 }
 
 .mes.ztracker-auto-mode-hold .mes_text {
@@ -745,6 +752,7 @@
 .mes_ztracker .ztracker-controls .ztracker-cleanup-button,
 .mes_ztracker .ztracker-controls .ztracker-world-info-button,
 .mes_ztracker .ztracker-controls .ztracker-lorebook-button,
+.mes_ztracker .ztracker-controls .ztracker-run-script-button,
 .mes_ztracker .ztracker-controls .ztracker-edit-button,
 .mes_ztracker .ztracker-controls .ztracker-delete-button,
 .mes_ztracker .ztracker-controls .ztracker-parts-summary {
@@ -763,6 +771,7 @@
 .mes_ztracker .ztracker-controls .ztracker-cleanup-button:hover,
 .mes_ztracker .ztracker-controls .ztracker-world-info-button:hover,
 .mes_ztracker .ztracker-controls .ztracker-lorebook-button:hover,
+.mes_ztracker .ztracker-controls .ztracker-run-script-button:hover,
 .mes_ztracker .ztracker-controls .ztracker-edit-button:hover,
 .mes_ztracker .ztracker-controls .ztracker-delete-button:hover,
 .mes_ztracker .ztracker-controls .ztracker-parts-summary:hover {

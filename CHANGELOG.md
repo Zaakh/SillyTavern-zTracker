@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.27.0] - 2026-12-07
+
+### Added
+
+- **After-generation script** per Module: optional STscript that runs after every successful full generation (toolbar, Auto Mode, `/ztracker-generate`), with the tracker passed as scope variables (`data.<path>`, `ztracker_data`, ...). Its final result is stored as `scriptResult` and can be shown by the HTML template; a **Run script** icon in the tracker block re-runs it on demand. Imported Modules keep their script but arrive disabled. The **Subject Appearance** template now shows the result image above its collapsed details. See `docs/POST_GENERATION_SCRIPTS.md` for the ComfyUI image workflow.
+
 ## [2.26.0] - 2026-11-11
 
 ### Added

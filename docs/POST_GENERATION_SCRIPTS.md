@@ -1,0 +1,73 @@
+# After-generation scripts
+
+A Module can run an [STscript](https://docs.sillytavern.app/usage/st-script/) after each successful **full** generation. The driving use case is **Subject Appearance**: its `imagePrompt` is rendered by ComfyUI through SillyTavern's Image Generation extension, and the picture is shown inside the tracker block.
+
+```
+full generation OK -> tracker saved -> script runs (not awaited)
+   /sd quiet=true {{var::data.imagePrompt}}  -> "user/images/Mira/Mira_1.png"
+   -> stored as scriptResult on the tracker -> {{scriptResult}} in the HTML template shows it
+```
+
+## 1. Prerequisites: ComfyUI and Image Generation
+
+1. Start ComfyUI and note its URL (for example `http://127.0.0.1:8188`).
+2. In ComfyUI, build the workflow you want and export it with **Save (API Format)**. In the exported JSON, put the placeholder `"%prompt%"` where the positive prompt text goes (and `"%negative_prompt%"` for the negative one).
+3. In SillyTavern open **Extensions -> Image Generation**, set **Source** to **ComfyUI**, enter the URL, and **Connect**.
+4. Open the workflow editor there, create a workflow, and paste the API-format JSON. Select it.
+5. Test it with `/sd quiet=true a red apple` in the chat box. The command should return a path such as `user/images/<name>/<file>.png` and post nothing to the chat.
+
+## 2. Module setup
+
+Enable the **Subject Appearance** Module (it ships with a fresh install, disabled; otherwise import `templates/modules/subject-appearance.json`). Its HTML template already contains the image block (see section 4).
+
+In the Module editor, **Tracker Generation -> After-generation script**:
+
+1. Paste the script: `/sd quiet=true {{var::data.imagePrompt}}`
+2. Tick **Run after full generation**.
+
+An imported Module keeps its script text but arrives **disabled**, so a file can never run commands unasked. Review the script, then enable it.
+
+## 3. The script and its variables
+
+The script is plain STscript. The tracker is passed in as **scope variables** and is never pasted into the script text, so tracker values containing `|`, `{{` or `/` cannot change your commands. Read them with `{{var::name}}`.
+
+| Variable | Value |
+| --- | --- |
+| `ztracker_message_id` | Index of the tracked message |
+| `ztracker_module_id` | Module id |
+| `ztracker_module_name` | Module name |
+| `ztracker_data` | The whole tracker as JSON text |
+| `data.<path>` | Every leaf field, for example `data.imagePrompt`, `data.permanent.name` |
+| `data.<path>` (array) | An array field as JSON text; its items are also `data.<path>.0`, `data.<path>.1`, ... |
+
+SillyTavern itself turns numeric-looking values back into numbers when you read them, so `007` arrives as `7`. The script's final pipe value is stored as the result.
+
+## 4. HTML: showing the result
+
+The template receives `scriptResult` next to `data`. It is always defined (an empty string when there is no result), so strict templates never fail on it:
+
+```html
+{{#if scriptResult}}<img class="ztracker-script-image" src="{{scriptResult}}" alt="{{data.permanent.name}}">{{/if}}
+```
+
+`scriptResult` only holds a **relative path or a same-origin URL**; anything else (another host, `javascript:`, `data:`) becomes empty. The Subject Appearance template places the image after the Subject row and before the collapsed `<details>`, so it stays visible while the details are closed.
+
+## 5. Running it
+
+- **Automatically** after every successful full generation: the toolbar regenerate control, Auto Mode and `/ztracker-generate`. The script is not awaited, so it never delays the next Module or the chat reply.
+- **Not** after part, array-item or field regeneration, cleanup, or manual edits.
+- **On demand:** the **Run script** (play) icon in the tracker block's controls, shown only when the Module has an enabled, non-empty script. It runs against the data currently stored, so after editing a detail you can re-render on purpose. The icon spins while a run is in progress.
+- The old image stays until the new one is ready. An empty result clears it.
+- A run uses the data as it was when it started. If you regenerate the tracker while a run is still going, the new run is skipped (this is what stops a script that regenerates its own Module from looping), so click **Run script** again once the first run has finished.
+
+## 6. Variant: post the image as a chat message
+
+Drop `quiet=true`: `/sd {{var::data.imagePrompt}}`. The Image Generation extension then posts a message with the picture. The final pipe is typically empty, so no image appears inside the tracker block.
+
+## 7. Troubleshooting
+
+- **No image in the block:** run `/echo {{var::data.imagePrompt}}` as the script to confirm the variable has text. Check that `/sd` is called with `quiet=true` and returns a relative path; an absolute URL on another host is rejected on purpose.
+- **Error toast naming the Module:** the script had a parse or execution error. The tracker and the earlier result are unchanged. Fix the script and click Run script.
+- **Nothing runs after import:** imported scripts are disabled; tick **Run after full generation**.
+- **Run script does nothing:** a run for the same message and Module is still in progress (shown by the spinning icon). If `/sd` hangs, the guard stays set until you refresh the SillyTavern page (there is no timeout).
+- **Power:** a script can do anything a Quick Reply can (send messages, call APIs). Only enable scripts you trust.

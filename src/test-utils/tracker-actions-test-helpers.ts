@@ -19,6 +19,8 @@ export const buildPromptMock = jest.fn<() => Promise<{ result: Array<{ role: str
 export const applyTrackerUpdateAndRenderMock = jest.fn();
 export const renderTrackerWithDepsMock = jest.fn();
 export const stEchoMock = jest.fn();
+export const runPostGenerationScriptMock = jest.fn(async (..._args: unknown[]) => undefined);
+jest.unstable_mockModule('../post-generation-script.js', () => ({ runPostGenerationScript: runPostGenerationScriptMock }));
 export const getWorldInfosMock = jest.fn<(...args: unknown[]) => Promise<Record<string, unknown[]>>>(async () => ({}));
 export const loadWorldInfoBookByNameMock = jest.fn<(name: string) => Promise<{ name: string; entries: unknown[] } | null>>();
 export const loadFullWorldInfoEntriesMock = jest.fn<(name: string) => Promise<Array<Record<string, unknown>> | null>>();
@@ -465,6 +467,8 @@ export function resetTrackerActionTestState(): void {
   sanitizeMessagesForGenerationMock.mockReset();
   sanitizeMessagesForGenerationMock.mockImplementation(sanitizeMessagesForGenerationMockImpl);
   stEchoMock.mockReset();
+  runPostGenerationScriptMock.mockReset();
+  runPostGenerationScriptMock.mockImplementation(async () => undefined);
   getWorldInfosMock.mockReset();
   getWorldInfosMock.mockImplementation(async () => ({}));
   loadWorldInfoBookByNameMock.mockReset();
