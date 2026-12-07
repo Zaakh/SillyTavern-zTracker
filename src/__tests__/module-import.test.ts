@@ -96,3 +96,26 @@ describe('transform preset export and import', () => {
     expect(imported.injection.transformPreset).toBe('mine');
   });
 });
+
+describe('after-generation script import', () => {
+  const script = '/sd quiet=true {{var::data.imagePrompt}}';
+
+  test('an imported enabled script arrives disabled with identical text', () => {
+    const module = createImportedTrackerModule({ name: 'S', postGenerationScript: { script, enabled: true } }, []);
+    expect(module.postGenerationScript).toEqual({ script, enabled: false });
+  });
+
+  test('an import without a script, or with a malformed one, has none', () => {
+    expect(createImportedTrackerModule({ name: 'S' }, []).postGenerationScript).toBeUndefined();
+    const malformed: any = { name: 'S', postGenerationScript: { enabled: true } };
+    expect(createImportedTrackerModule(malformed, []).postGenerationScript).toBeUndefined();
+  });
+
+  test('export then import keeps the text', () => {
+    const source = createDefaultTrackerModule({ id: 'm', name: 'M' });
+    source.postGenerationScript = { script, enabled: true };
+    const payload = JSON.stringify({ version: 1, module: buildExportedTrackerModule(source, {}) });
+    const imported = createImportedTrackerModule(parseImportedTrackerModule(payload)!, []);
+    expect(imported.postGenerationScript?.script).toBe(script);
+  });
+});

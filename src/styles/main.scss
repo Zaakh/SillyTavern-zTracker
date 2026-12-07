@@ -405,10 +405,18 @@
 
 .mes_ztracker_button.spinning,
 .ztracker-regenerate-button.spinning,
+.ztracker-run-script-button.spinning,
 .ztracker-part-regenerate-button.spinning,
 .ztracker-array-item-regenerate-button.spinning,
 .ztracker-array-item-field-regenerate-button.spinning {
   animation: spin 2s linear infinite;
+}
+
+// Image produced by an after-generation script (see Subject Appearance template).
+.mes_ztracker .ztracker-script-image {
+	display: block;
+	max-width: 100%;
+	max-height: 50vh;
 }
 
 .mes.ztracker-auto-mode-hold {
@@ -852,6 +860,7 @@
 		.ztracker-cleanup-button,
 		.ztracker-world-info-button,
 		.ztracker-lorebook-button,
+		.ztracker-run-script-button,
 		.ztracker-edit-button,
 		.ztracker-delete-button,
 		.ztracker-parts-summary {

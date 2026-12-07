@@ -25,6 +25,7 @@ import { buildWorldInfoScanChat, buildWorldInfoScanData, scanWorldInfo } from '.
 import { createHostWorldInfoScopeDeps, resolveWorldInfoScopeSources } from '../world-info-scope.js';
 import { loadFullWorldInfoEntries, loadWorldInfoBookByName } from '../sillytavern-world-info.js';
 import { parseResponse } from '../parser.js';
+import { runPostGenerationScript } from '../post-generation-script.js';
 import {
   applyPrefill,
   finishTrackerReply,
@@ -1947,10 +1948,17 @@ export function createTrackerActions(options: {
       return false;
     }
 
-    if (settings.sequentialPartGeneration) {
-      return generateTrackerSequential(id, { ...options, moduleId });
-    }
-    return generateTrackerFull(id, { ...options, moduleId });
+    const succeeded = settings.sequentialPartGeneration
+      ? await generateTrackerSequential(id, { ...options, moduleId })
+      : await generateTrackerFull(id, { ...options, moduleId });
+    // Fire-and-forget: a slow script must not delay the next Module or the host reply.
+    if (succeeded) void runScript(id, moduleId).catch((error) => console.error('zTracker: after-generation script failed', error));
+    return succeeded;
+  }
+
+  /** Runs the Module's after-generation script (no-op when absent/disabled); also the manual Run script action. */
+  function runScript(messageId: number, moduleId = DEFAULT_MODULE_ID) {
+    return runPostGenerationScript({ messageId, moduleId, settingsManager, render: renderTrackerWithDeps, notifyError: (m) => st_echo('error', m) });
   }
 
   async function generateTrackersForMessage(id: number, options?: GenerateTrackersForMessageOptions) {
@@ -2214,6 +2222,7 @@ export function createTrackerActions(options: {
     editTracker,
     showWorldInfoReport,
     generateTracker,
+    runPostGenerationScript: runScript,
     generateTrackersForMessage,
     openTrackerCleanup,
     generateTrackerPart,

@@ -140,5 +140,10 @@ export function createImportedTrackerModule(
       includeModules: normalizeTrackerModuleIncludeList(mergedGeneration.includeModules, base.generation.includeModules[0].count),
     },
     injection,
+    // Imported files never run commands unasked: keep the text, force the script off (malformed values are dropped).
+    postGenerationScript:
+      typeof importedModule.postGenerationScript?.script === 'string'
+        ? { script: importedModule.postGenerationScript.script, enabled: false }
+        : undefined,
   };
 }

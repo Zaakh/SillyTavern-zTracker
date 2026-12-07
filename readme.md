@@ -44,6 +44,10 @@ Each Module has an **Include Module History** list under **Tracker Generation** 
 
 A Module can only chain in another Module that is listed above it in the **Modules** list (the list is the generation order, and each row shows its position; reorder with Up/Down). If a chained Module is later disabled or reordered so it is no longer earlier, that entry goes dormant (shown with a warning icon) and stops contributing until you fix the order, re-enable the Module, or remove the entry. Chained snapshots are always formatted using the referenced Module's own **Tracker Injection** settings (header, virtual-character mode, transform preset).
 
+### After-generation script (e.g. render an image)
+
+A Module can run an STscript after each successful full generation (Module editor -> Tracker Generation -> **After-generation script**). The tracker is passed in as variables (`{{var::data.imagePrompt}}`), the script's final result is available to the HTML template as `{{scriptResult}}`, and a **Run script** icon in the tracker block re-runs it on demand. With the Image Generation extension on ComfyUI, `/sd quiet=true {{var::data.imagePrompt}}` puts a rendered image in the Subject Appearance block. Imported Modules arrive with their script disabled. Full walkthrough: [docs/POST_GENERATION_SCRIPTS.md](docs/POST_GENERATION_SCRIPTS.md).
+
 ### Pre-made Modules
 
 A fresh install automatically creates all four Modules below: **Scene Tracker** enabled, **Plot Log**, **Plot Steer** and **Subject Appearance** disabled until you enable them in Settings. If you deleted one, or you're upgrading from an older install that never had them, `templates/modules/` in this repository (and the same folder inside a built copy of the extension, under `dist/templates/modules/`) also ships them as ready-to-import files - import the same way as any exported Module (Modules -> **Import**, then pick the file); a manually imported Plot Log/Plot Steer is enabled by default, unlike the seeded one.

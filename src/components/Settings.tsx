@@ -960,6 +960,9 @@ export const ZTrackerSettings: FC<{
                 settings={moduleSettings}
                 selectedModule={selectedModule}
                 updateAndRefresh={updateSelectedModuleAndRefresh}
+                updateSelectedModule={(updater) =>
+                  updateAndRefresh((currentSettings) => updater(resolveOrCreateModule(currentSettings, selectedModuleId)))
+                }
                 testGrammarSchemaEnforcement={testGrammarSchemaEnforcement}
                 schemaPresetItems={schemaPresetItems}
                 currentChatSchemaPresetKey={currentChatSchemaPresetState.selection?.key}

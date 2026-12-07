@@ -98,6 +98,7 @@ type GenerateInterceptorContext = {
 let themeObserverInstalled = false;
 let characterPanelObserverInstalled = false;
 let trackerActionClickHandlerInstalled = false;
+const KEY_ACTIVATED_BUTTONS = '.ztracker-world-info-button, .ztracker-run-script-button';
 
 const registeredHostEventSources = new WeakSet<object>();
 
@@ -374,6 +375,8 @@ function installTrackerActionClickHandler(): void {
       actions.openTrackerCleanup(messageId, ...moduleArgs);
     } else if (target.classList.contains('ztracker-world-info-button')) {
       actions.showWorldInfoReport(messageId, ...moduleArgs);
+    } else if (target.classList.contains('ztracker-run-script-button')) {
+      void actions.runPostGenerationScript(messageId, moduleId);
     } else if (target.classList.contains('ztracker-edit-button')) {
       actions.editTracker(messageId, ...moduleArgs);
     } else if (target.classList.contains('ztracker-regenerate-button')) {
@@ -397,10 +400,10 @@ function installTrackerActionClickHandler(): void {
     if (event.key === 'Escape') {
       closeManualModuleMenu();
     }
-    // The World Info button is a focusable role=button div: like a native button, Enter clicks on keydown
+    // The World Info and Run script buttons are focusable role=button divs: like a native button, Enter clicks on keydown
     // (not when held) and Space on keyup, so the popup cannot take focus between the two.
     const target = event.target as HTMLElement | null;
-    if (target?.classList?.contains('ztracker-world-info-button') && (event.key === 'Enter' || event.key === ' ')) {
+    if (target?.matches?.(KEY_ACTIVATED_BUTTONS) && (event.key === 'Enter' || event.key === ' ')) {
       event.preventDefault();
       if (event.key === 'Enter' && !event.repeat) target.click();
     }
@@ -408,7 +411,7 @@ function installTrackerActionClickHandler(): void {
 
   document.addEventListener('keyup', (event) => {
     const target = event.target as HTMLElement | null;
-    if (event.key === ' ' && target?.classList?.contains('ztracker-world-info-button')) target.click();
+    if (event.key === ' ' && target?.matches?.(KEY_ACTIVATED_BUTTONS)) target.click();
   }, true);
 
   trackerActionClickHandlerInstalled = true;

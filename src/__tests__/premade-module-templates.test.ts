@@ -66,13 +66,13 @@ function loadTemplate(fileName: string): ImportedTrackerModule {
 }
 
 /** Renders a Module's active schema preset HTML against `data`, matching renderTracker's own compile options. */
-function renderModuleHtml(module: TrackerModule, data: unknown): string {
+function renderModuleHtml(module: TrackerModule, data: unknown, scriptResult = ''): string {
   const preset = module.schema.presets[module.schema.preset];
   if (!preset) {
     throw new Error(`Module "${module.id}" has no schema preset "${module.schema.preset}"`);
   }
   const template = Handlebars.compile(preset.html, { strict: true });
-  return template({ data });
+  return template({ data, scriptResult });
 }
 
 describe('pre-made Module templates (templates/modules/*.json)', () => {
@@ -238,6 +238,16 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
     expect(html).toContain('data-ztracker-copy-source="image-prompt"');
     // Values are HTML-escaped, so markup characters cannot be injected through the copy source.
     expect(html).toContain('&lt;green&gt; eyes &amp; freckles');
+  });
+
+  test('subject-appearance.json shows the script result image above the collapsed details, and none without it', () => {
+    const module = createImportedTrackerModule(loadTemplate('subject-appearance.json'), []);
+    expect(module.postGenerationScript).toBeUndefined();
+
+    const withImage = renderModuleHtml(module, SUBJECT_APPEARANCE_SAMPLE, 'user/images/Mira/Mira_1.png');
+    expect(withImage).toContain('<img class="ztracker-script-image" src="user/images/Mira/Mira_1.png" alt="Mira">');
+    expect(withImage.indexOf('<img')).toBeLessThan(withImage.indexOf('<details>'));
+    expect(renderModuleHtml(module, SUBJECT_APPEARANCE_SAMPLE)).not.toContain('<img');
   });
 
   // Each shipped template's connection must resolve against SillyTavern's active connection

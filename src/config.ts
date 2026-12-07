@@ -170,6 +170,8 @@ export interface TrackerModule {
   injection: TrackerModuleInjectionSettings;
   /** Natural-language description of the tracker, input to LLM schema/prompt generation. Absent == empty; never read by tracker generation. */
   designBrief?: string;
+  /** STscript run after a full generation of this Module (see src/post-generation-script.ts). Absent == off; no migration. */
+  postGenerationScript?: { script: string; enabled: boolean };
 }
 
 export interface ExtensionSettings {

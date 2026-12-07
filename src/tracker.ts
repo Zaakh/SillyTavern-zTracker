@@ -24,6 +24,22 @@ import {
 export { CHAT_METADATA_SCHEMA_PRESET_KEY };
 export const CHAT_MESSAGE_SCHEMA_PRESET_KEY = 'schemaKey';
 export const CHAT_MESSAGE_SCHEMA_VALUE_KEY = 'value';
+/** Final pipe of a Module's after-generation script (see post-generation-script.ts). */
+export const SCRIPT_RESULT_KEY = 'scriptResult';
+
+/** Returns the value only if it is a relative path or a same-origin http(s) URL; anything else becomes ''. */
+export function toSafeScriptResultUrl(value: string): string {
+  const text = (value ?? '').trim();
+  if (!text || text.startsWith('//') || text.startsWith('\\')) return '';
+  try {
+    const base = globalThis.location?.href ?? 'http://localhost/';
+    const url = new URL(text, base);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    return url.origin === new URL(base).origin ? text : '';
+  } catch {
+    return '';
+  }
+}
 export const CHAT_MESSAGE_SCHEMA_HTML_KEY = 'html';
 export const CHAT_MESSAGE_PARTS_ORDER_KEY = 'partsOrder';
 export const CHAT_MESSAGE_PARTS_META_KEY = 'partsMeta';
@@ -191,6 +207,8 @@ export interface RenderTrackerOptions {
   handlebars?: typeof Handlebars;
   settings?: ExtensionSettings;
   moduleId?: string;
+  /** True while an after-generation script run holds this message/Module (spins the Run script icon). */
+  isScriptRunning?: (messageId: number, moduleId: string) => boolean;
 }
 
 export function findRenderedModuleBlock(messageBlock: Element | null | undefined, moduleId: string): Element | undefined {
@@ -279,7 +297,7 @@ export function renderTracker(messageId: number, options: RenderTrackerOptions):
 
   // Escape tracker values by default so LLM output and manual edits do not become live DOM.
   const template = hb.compile(trackerHtmlSchema, { strict: true });
-  const renderedHtml = template({ data: trackerData });
+  const renderedHtml = template({ data: trackerData, scriptResult: toSafeScriptResultUrl(String(extra?.[SCRIPT_RESULT_KEY] ?? '')) });
   const container = doc.createElement('div');
   container.className = 'mes_ztracker';
   container.dataset.ztrackerModule = moduleEntry.id;
@@ -382,6 +400,10 @@ export function renderTracker(messageId: number, options: RenderTrackerOptions):
   const regenerateHint =
     'Regenerate this tracker from scratch using the schema preset selected for this chat and its template. Existing data is replaced, not migrated.';
   const wiButton = worldInfoButtonAttrs(extra?.worldInfo);
+  const scriptConfig = options.settings?.modules.find((m) => m.id === moduleEntry.id)?.postGenerationScript;
+  const runScriptButton = scriptConfig?.enabled && scriptConfig.script.trim()
+    ? `<div class="ztracker-run-script-button fa-solid fa-play${options.isScriptRunning?.(messageId, moduleEntry.id) ? ' spinning' : ''}" title="Run after-generation script" role="button" tabindex="0"></div>`
+    : '';
   controls.innerHTML = `
     <div class="ztracker-regenerate-button fa-solid fa-arrows-rotate" title="${regenerateHint}" aria-label="${regenerateHint}"></div>
     <details class="ztracker-parts-details" title="Regenerate individual parts">
@@ -391,6 +413,7 @@ export function renderTracker(messageId: number, options: RenderTrackerOptions):
     <div class="ztracker-cleanup-button fa-solid fa-eraser" title="Clear or recreate selected tracker targets"></div>
     <div class="ztracker-world-info-button fa-solid fa-book-atlas${wiButton.className}"${wiButton.attrs}></div>
     <div class="ztracker-lorebook-button fa-solid fa-book" title="Lorebook actions"${lorebookLinkAttrs}></div>
+    ${runScriptButton}
     <div class="ztracker-edit-button fa-solid fa-code" title="Edit Tracker Data"></div>
     <div class="ztracker-delete-button fa-solid fa-trash-can" title="Delete Tracker"></div>
   `;

@@ -8,6 +8,7 @@ import { createTrackerActions, type TrackerActions } from './ui/tracker-actions.
 import { initializeGlobalUI } from './ui/ui-init.js';
 import { initializeSlashCommands } from './ui/slash-commands.js';
 import { initializeStartupSettings } from './startup.js';
+import { isScriptRunning } from './post-generation-script.js';
 import {
   renderTracker,
 } from './tracker.js';
@@ -17,7 +18,7 @@ const globalContext = SillyTavern.getContext();
 const generator = new Generator();
 const pendingRequests = new Map<number, string>();
 const renderTrackerWithDeps = (messageId: number, moduleId?: string) =>
-  renderTracker(messageId, { context: globalContext, document, handlebars: Handlebars, settings: settingsManager.getSettings(), moduleId });
+  renderTracker(messageId, { context: globalContext, document, handlebars: Handlebars, settings: settingsManager.getSettings(), moduleId, isScriptRunning });
 
 // --- Handlebars Helper ---
 if (!Handlebars.helpers['join']) {
