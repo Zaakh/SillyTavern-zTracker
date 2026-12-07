@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.27.1] - 2026-12-07
+
 ### Fixed
 
 - Symbol-keyed marks such as `message.extra[context.symbols.ignore]` set by other interceptors (for example Summarize) are now preserved when zTracker clones the chat, so messages those extensions excluded no longer return to the prompt.
