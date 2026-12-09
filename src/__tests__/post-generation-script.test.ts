@@ -4,7 +4,7 @@
 
 import { jest } from '@jest/globals';
 
-import { buildScriptVariables, runPostGenerationScript, isScriptRunning } from '../post-generation-script.js';
+import { buildScriptVariables, runPostGenerationScript, isScriptRunning, type ScriptRunTrigger } from '../post-generation-script.js';
 import { toSafeScriptResultUrl } from '../tracker.js';
 
 const stEcho = jest.fn((_level: string, _message: string) => undefined);
@@ -45,7 +45,7 @@ describe('toSafeScriptResultUrl', () => {
 });
 
 describe('runPostGenerationScript', () => {
-  const makeEnv = (execute: () => Promise<any>, script = '/sd quiet=true x') => {
+  const makeEnv = (execute: (controller: any) => Promise<any>, script = '/sd quiet=true x') => {
     const letVariable = jest.fn();
     const message: any = { extra: { zTracker: { byId: { m: { value: { a: 1 }, scriptResult: 'old.png' } } } } };
     const ctx: any = {
@@ -53,8 +53,8 @@ describe('runPostGenerationScript', () => {
       chat: [message],
       saveChat: jest.fn(async () => undefined),
       SlashCommandParser: class {
-        parse() {
-          return { scope: { letVariable }, execute };
+        parse(_text: string, _verify: boolean, _flags: unknown, controller: any) {
+          return { scope: { letVariable }, execute: () => execute(controller) };
         }
       },
     };
@@ -63,8 +63,23 @@ describe('runPostGenerationScript', () => {
       getSettings: () => ({ modules: [{ id: 'm', name: 'Mod', postGenerationScript: { script, enabled: true } }] }),
     };
     const render = jest.fn();
-    return { ctx, message, letVariable, settingsManager, render, run: () => runPostGenerationScript({ messageId: 0, moduleId: 'm', settingsManager, render, notifyError: (m) => stEcho('error', m) }) };
+    const run = (trigger?: ScriptRunTrigger) =>
+      runPostGenerationScript({ messageId: 0, moduleId: 'm', settingsManager, render, notifyError: (m) => stEcho('error', m), trigger });
+    return { ctx, message, letVariable, settingsManager, render, run };
   };
+  /** A script that blocks until released; resolves like SillyTavern's closure (quietly aborted when its controller aborts). */
+  const pendingScript = () => {
+    const calls: Array<{ controller: any; release: (pipe: string) => void }> = [];
+    const execute = (controller: any) =>
+      new Promise((resolve) => {
+        calls.push({ controller, release: (pipe) => resolve({ pipe }) });
+        controller.addEventListener('abort', () =>
+          resolve({ isAborted: true, isQuietlyAborted: controller.signal.isQuiet, abortReason: controller.signal.reason }),
+        );
+      });
+    return { calls, execute };
+  };
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
   const stored = (message: any) => message.extra.zTracker.byId.m.scriptResult;
 
   beforeEach(() => stEcho.mockClear());
@@ -96,16 +111,84 @@ describe('runPostGenerationScript', () => {
     expect(stored(thrown.message)).toBe('old.png');
   });
 
-  test('a second call while the first is pending is skipped, and the guard is released after', async () => {
-    let release!: () => void;
-    const env = makeEnv(() => new Promise((resolve) => { release = () => resolve({ pipe: 'p.png' }); }));
-    const first = env.run();
-    expect(isScriptRunning(0, 'm')).toBe(true);
+  test('passes an abort controller, so a quiet /abort ends without an error toast and keeps the result', async () => {
+    const env = makeEnv(async (controller) => {
+      controller.abort('/abort command executed', true); // what SillyTavern's /abort does
+      return { isAborted: true, isQuietlyAborted: controller.signal.isQuiet, abortReason: controller.signal.reason };
+    });
     await env.run();
-    release();
-    await first;
+    expect(stEcho).not.toHaveBeenCalled();
+    expect(stored(env.message)).toBe('old.png');
     expect(isScriptRunning(0, 'm')).toBe(false);
-    expect(stored(env.message)).toBe('p.png');
+  });
+
+  test('a loud abort toasts its reason', async () => {
+    const env = makeEnv(async () => ({ isAborted: true, isQuietlyAborted: false, abortReason: 'stop here' }));
+    await env.run();
+    expect(stEcho).toHaveBeenCalledWith('error', expect.stringContaining('stop here'));
+  });
+
+  test('a manual call while a run is pending cancels it quietly and releases the guard', async () => {
+    const script = pendingScript();
+    const env = makeEnv(script.execute);
+    const first = env.run('generation');
+    expect(isScriptRunning(0, 'm')).toBe(true);
+    await env.run('manual');
+    await first;
+    expect(script.calls).toHaveLength(1);
+    expect(isScriptRunning(0, 'm')).toBe(false);
+    expect(stEcho).not.toHaveBeenCalled();
+    expect(stored(env.message)).toBe('old.png');
+  });
+
+  test('a generation during a run drops the stale result and runs exactly once more on the new data', async () => {
+    const script = pendingScript();
+    const env = makeEnv(script.execute);
+    const first = env.run('generation');
+    env.message.extra.zTracker.byId.m.value = { a: 2 }; // tracker regenerated mid-run
+    await env.run('generation');
+    await env.run('generation'); // more generations still queue only one follow-up
+    script.calls[0].release('stale.png');
+    await flush();
+    expect(script.calls).toHaveLength(2);
+    expect(env.letVariable).toHaveBeenLastCalledWith('data.a', '2');
+    expect(stored(env.message)).toBe('old.png'); // the stale result was not stored
+    script.calls[1].release('fresh.png');
+    await first;
+    expect(stored(env.message)).toBe('fresh.png');
+    expect(isScriptRunning(0, 'm')).toBe(false);
+  });
+
+  test('a follow-up never queues another follow-up (a self-regenerating script cannot loop)', async () => {
+    const script = pendingScript();
+    const env = makeEnv(script.execute);
+    const first = env.run('generation');
+    await env.run('generation');
+    script.calls[0].release('a.png');
+    await flush();
+    await env.run('generation'); // the follow-up's own generation
+    script.calls[1].release('b.png');
+    await first;
+    expect(script.calls).toHaveLength(2);
+    expect(stored(env.message)).toBe('b.png');
+  });
+
+  test('cancelling also drops a queued follow-up', async () => {
+    const script = pendingScript();
+    const env = makeEnv(script.execute);
+    const first = env.run('generation');
+    await env.run('generation');
+    await env.run('manual');
+    await first;
+    expect(script.calls).toHaveLength(1);
+  });
+
+  test('error toasts include the line and column SillyTavern errors carry', async () => {
+    const env = makeEnv(async () => {
+      throw Object.assign(new Error('Unknown command'), { line: 2, column: 5 });
+    });
+    await env.run();
+    expect(stEcho).toHaveBeenCalledWith('error', expect.stringContaining('Unknown command (line 2, column 5)'));
   });
 
   test('a chat switch mid-run drops the result', async () => {

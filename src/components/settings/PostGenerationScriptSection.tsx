@@ -1,4 +1,4 @@
-import { FC } from 'react';
+import { FC, useState } from 'react';
 import type { TrackerModule } from '../../config.js';
 
 const GUIDE_URL = 'https://github.com/Zaakh/SillyTavern-zTracker/blob/main/docs/POST_GENERATION_SCRIPTS.md';
@@ -12,13 +12,15 @@ export const PostGenerationScriptSection: FC<{
   updateModule: (updater: (module: TrackerModule) => void) => void;
 }> = ({ selectedModule, updateModule }) => {
   const config = selectedModule.postGenerationScript;
+  // Initial open state only: a controlled `open` would collapse the section when the textarea is emptied mid-edit.
+  const [initiallyOpen] = useState(() => !!config?.script);
   const edit = (patch: Partial<NonNullable<TrackerModule['postGenerationScript']>>) =>
     updateModule((module) => {
       module.postGenerationScript = { script: '', enabled: false, ...module.postGenerationScript, ...patch };
     });
 
   return (
-    <details className="setting-row ztracker-post-generation-script" open={!!config?.script}>
+    <details className="setting-row ztracker-post-generation-script" open={initiallyOpen}>
       <summary title="STscript that runs after each successful full generation of this Module, for example to render an image.">
         After-generation script
       </summary>

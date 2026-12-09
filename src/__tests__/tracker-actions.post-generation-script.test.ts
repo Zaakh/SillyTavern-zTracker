@@ -56,7 +56,7 @@ describe('after-generation script trigger', () => {
     await expect(actions.generateTracker(0)).resolves.toBe(true);
 
     expect(runPostGenerationScriptMock).toHaveBeenCalledTimes(1);
-    expect(runPostGenerationScriptMock).toHaveBeenCalledWith(expect.objectContaining({ messageId: 0, moduleId: 'default' }));
+    expect(runPostGenerationScriptMock).toHaveBeenCalledWith(expect.objectContaining({ messageId: 0, moduleId: 'default', trigger: 'generation' }));
   });
 
   test('a failed generation starts no run', async () => {
@@ -74,6 +74,6 @@ describe('after-generation script trigger', () => {
   test('the manual action runs the script for the given message and Module', async () => {
     const actions = makeActions(makeGenerateRequest());
     await actions.runPostGenerationScript(2, 'agenda');
-    expect(runPostGenerationScriptMock).toHaveBeenCalledWith(expect.objectContaining({ messageId: 2, moduleId: 'agenda' }));
+    expect(runPostGenerationScriptMock).toHaveBeenCalledWith(expect.objectContaining({ messageId: 2, moduleId: 'agenda', trigger: 'manual' }));
   });
 });

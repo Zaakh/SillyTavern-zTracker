@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- After-generation scripts: `/abort` no longer fails with an error, and Image Generation (`/sd`) can now be stopped.
+- Regenerating a tracker while its script is still running no longer leaves an image made from the old data. The old result is dropped and the script runs once more on the new data.
+- The **After-generation script** settings section no longer collapses while you type after clearing the script.
+
+### Changed
+
+- Clicking the spinning **Run script** icon now cancels the running script.
+- Script error toasts now include the line and column.
+
 ## [2.27.1] - 2026-12-07
 
 ### Fixed

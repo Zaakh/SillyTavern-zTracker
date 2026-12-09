@@ -431,8 +431,9 @@ export function renderTracker(messageId: number, options: RenderTrackerOptions):
     'Regenerate this tracker from scratch using the schema preset selected for this chat and its template. Existing data is replaced, not migrated.';
   const wiButton = worldInfoButtonAttrs(extra?.worldInfo);
   const scriptConfig = options.settings?.modules.find((m) => m.id === moduleEntry.id)?.postGenerationScript;
+  const scriptRunning = options.isScriptRunning?.(messageId, moduleEntry.id);
   const runScriptButton = scriptConfig?.enabled && scriptConfig.script.trim()
-    ? `<div class="ztracker-run-script-button fa-solid fa-play${options.isScriptRunning?.(messageId, moduleEntry.id) ? ' spinning' : ''}" title="Run after-generation script" role="button" tabindex="0"></div>`
+    ? `<div class="ztracker-run-script-button fa-solid fa-play${scriptRunning ? ' spinning' : ''}" title="${scriptRunning ? 'Script running: click to cancel' : 'Run after-generation script'}" role="button" tabindex="0"></div>`
     : '';
   controls.innerHTML = `
     <div class="ztracker-regenerate-button fa-solid fa-arrows-rotate" title="${regenerateHint}" aria-label="${regenerateHint}"></div>

@@ -111,7 +111,7 @@ export const TrackerGenerationSection: FC<{
     <>
       <GenerationBehaviorSection settings={settings} updateAndRefresh={updateAndRefresh} />
 
-      <PostGenerationScriptSection selectedModule={selectedModule} updateModule={updateSelectedModule} />
+      <PostGenerationScriptSection key={selectedModule.id} selectedModule={selectedModule} updateModule={updateSelectedModule} />
 
       <IncludeModulesSection settings={settings} selectedModule={selectedModule} updateAndRefresh={updateAndRefresh} />
 
