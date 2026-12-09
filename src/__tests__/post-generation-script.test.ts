@@ -173,6 +173,18 @@ describe('runPostGenerationScript', () => {
     expect(stored(env.message)).toBe('b.png');
   });
 
+  test('a chat switch drops a queued follow-up (it would hit another chat at the same index)', async () => {
+    const script = pendingScript();
+    const env = makeEnv(script.execute);
+    const first = env.run('generation');
+    await env.run('generation');
+    env.ctx.chatId = 'c2';
+    env.ctx.chat = [{ extra: { zTracker: { byId: { m: { value: { other: 1 } } } } } }];
+    script.calls[0].release('a.png');
+    await first;
+    expect(script.calls).toHaveLength(1);
+  });
+
   test('cancelling also drops a queued follow-up', async () => {
     const script = pendingScript();
     const env = makeEnv(script.execute);

@@ -31,7 +31,13 @@ class ScriptAbortController extends EventTarget {
 /** Who started a run: a full generation, the Run script icon, or the one follow-up after a generation that landed mid-run. */
 export type ScriptRunTrigger = 'generation' | 'manual' | 'follow-up';
 
-type ActiveRun = { controller: ScriptAbortController; trigger: ScriptRunTrigger; followUpQueued: boolean };
+type ActiveRun = {
+  controller: ScriptAbortController;
+  trigger: ScriptRunTrigger;
+  followUpQueued: boolean;
+  chatId: unknown;
+  message: unknown;
+};
 const activeRuns = new Map<string, ActiveRun>();
 const runKey = (chatId: unknown, messageId: number, moduleId: string) => `${chatId}:${messageId}:${moduleId}`;
 
@@ -111,7 +117,7 @@ export async function runPostGenerationScript(options: RunPostGenerationScriptOp
       return;
     }
     key = runKey(chatId, messageId, moduleId);
-    run = { controller: new ScriptAbortController(), trigger, followUpQueued: false };
+    run = { controller: new ScriptAbortController(), trigger, followUpQueued: false, chatId, message };
     activeRuns.set(key, run);
 
     // Every re-render below would collapse open <details>, so capture once and restore after each.
@@ -160,8 +166,12 @@ export async function runPostGenerationScript(options: RunPostGenerationScriptOp
         console.error('zTracker: re-render after script run failed', error);
       }
     }
-    // In finally so the early returns above (stale result) still reach it; the follow-up itself never rejects.
-    if (run?.followUpQueued) await runPostGenerationScript({ ...options, trigger: 'follow-up' });
+    // In finally so the early returns above (stale result) still reach it; skipped when the chat or message changed
+    // (messageId would point at another chat's message). The follow-up itself never rejects.
+    const now = getContext();
+    if (run?.followUpQueued && now?.chatId === run.chatId && now.chat?.[messageId] === run.message) {
+      await runPostGenerationScript({ ...options, trigger: 'follow-up' });
+    }
   }
 }
 

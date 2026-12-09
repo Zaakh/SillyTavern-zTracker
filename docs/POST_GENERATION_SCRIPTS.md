@@ -56,7 +56,7 @@ The template receives `scriptResult` next to `data`. It is always defined (an em
 
 - **Automatically** after every successful full generation: the toolbar regenerate control, Auto Mode and `/ztracker-generate`. The script is not awaited, so it never delays the next Module or the chat reply.
 - **Not** after part, array-item or field regeneration, cleanup, or manual edits.
-- **On demand:** the **Run script** (play) icon in the tracker block's controls, shown only when the Module has an enabled, non-empty script. It runs against the data currently stored, so after editing a detail you can re-render on purpose. The icon spins while a run is in progress; **clicking the spinning icon cancels the run** (it also stops a running `/sd`) and keeps the previous result.
+- **On demand:** the **Run script** (play) icon in the tracker block's controls, shown only when the Module has an enabled, non-empty script. It runs against the data currently stored, so after editing a detail you can re-render on purpose. The icon spins while a run is in progress; **clicking the spinning icon cancels the run** and keeps the previous result. `/sd` stops at once; other commands finish their current step first (for example a running `/delay` runs to its end).
 - The old image stays until the new one is ready. An empty result clears it.
 - `/abort` ends the script without an error and keeps the previous result.
 - A run uses the data as it was when it started. If you regenerate the tracker while a run is still going, that run's result is dropped as stale and the script runs **once more** on the new data when it finishes. That extra run never schedules another one, so a script that regenerates its own Module cannot loop.
@@ -70,5 +70,5 @@ Drop `quiet=true`: `/sd {{var::data.imagePrompt}}`. The Image Generation extensi
 - **No image in the block:** run `/echo {{var::data.imagePrompt}}` as the script to confirm the variable has text. Check that `/sd` is called with `quiet=true` and returns a relative path; an absolute URL on another host is rejected on purpose.
 - **Error toast naming the Module:** the script had a parse or execution error. The tracker and the earlier result are unchanged. Fix the script and click Run script.
 - **Nothing runs after import:** imported scripts are disabled; tick **Run after full generation**.
-- **Script hangs (spinning icon never stops):** click the spinning icon to cancel. There is no automatic timeout.
+- **Script hangs (spinning icon never stops):** click the spinning icon to cancel; it takes effect at the next command boundary (immediately for `/sd`). There is no automatic timeout.
 - **Power:** a script can do anything a Quick Reply can (send messages, call APIs). Only enable scripts you trust.

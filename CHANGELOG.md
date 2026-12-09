@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Clicking the spinning **Run script** icon now cancels the running script.
+- Clicking the spinning **Run script** icon now cancels the running script (`/sd` stops at once; other commands at their next step).
 - Script error toasts now include the line and column.
 
 ## [2.27.1] - 2026-12-07
