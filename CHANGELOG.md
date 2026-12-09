@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.27.2] - 2026-12-09
+
 ### Fixed
 
 - After-generation scripts: `/abort` no longer fails with an error, and Image Generation (`/sd`) can now be stopped.
