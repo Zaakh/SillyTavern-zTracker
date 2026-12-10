@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.28.0] - 2026-12-10
+
 ### Added
 
 - The Subject Appearance Module now ships with its `/sd` image script already filled in, disabled (new installs and re-imports; existing Modules are unchanged).
