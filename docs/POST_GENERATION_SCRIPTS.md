@@ -22,10 +22,10 @@ Enable the **Subject Appearance** Module (it ships with a fresh install, disable
 
 In the Module editor, **Tracker Generation -> After-generation script**:
 
-1. Paste the script: `/sd quiet=true {{var::data.imagePrompt}}`
-2. Tick **Run after full generation**.
+1. The Module ships with the script `/sd quiet=true {{var::data.imagePrompt}}`, disabled. Review it, then tick **Run after full generation**. The section shows "Defined, not active" until you do.
+2. Older installs whose Subject Appearance Module has no script: paste the script above into the field, or re-import `templates/modules/subject-appearance.json`.
 
-An imported Module keeps its script text but arrives **disabled**, so a file can never run commands unasked. Review the script, then enable it.
+An imported Module keeps its script text but arrives **disabled**, so a file can never run commands unasked.
 
 ## 3. The script and its variables
 

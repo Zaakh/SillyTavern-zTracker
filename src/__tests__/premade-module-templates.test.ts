@@ -242,7 +242,9 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
 
   test('subject-appearance.json shows the script result image above the collapsed details, and none without it', () => {
     const module = createImportedTrackerModule(loadTemplate('subject-appearance.json'), []);
-    expect(module.postGenerationScript).toBeUndefined();
+    const script = { script: '/sd quiet=true {{var::data.imagePrompt}}', enabled: false };
+    expect(module.postGenerationScript).toEqual(script);
+    expect(loadTemplate('subject-appearance.json').postGenerationScript).toEqual(script);
 
     const withImage = renderModuleHtml(module, SUBJECT_APPEARANCE_SAMPLE, 'user/images/Mira/Mira_1.png');
     expect(withImage).toContain('<img class="ztracker-script-image" src="user/images/Mira/Mira_1.png" alt="Mira">');
