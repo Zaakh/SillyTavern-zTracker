@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The Subject Appearance Module now ships with its `/sd` image script already filled in, disabled (new installs and re-imports; existing Modules are unchanged).
+- The **After-generation script** section shows "Defined, not active" and an explanation when a script is entered but its toggle is off.
+
+### Changed
+
+- The empty script field's placeholder is now marked "Example:" so it is not mistaken for saved text.
+
 ## [2.27.2] - 2026-12-09
 
 ### Fixed

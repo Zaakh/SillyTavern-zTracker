@@ -5,6 +5,10 @@
     "name": "Subject Appearance",
     "enabled": true,
     "order": 0,
+    "postGenerationScript": {
+      "script": "/sd quiet=true {{var::data.imagePrompt}}",
+      "enabled": false
+    },
     "auto": {
       "enabled": false,
       "direction": "both"

@@ -46,7 +46,7 @@ A Module can only chain in another Module that is listed above it in the **Modul
 
 ### After-generation script (e.g. render an image)
 
-A Module can run an STscript after each successful full generation (Module editor -> Tracker Generation -> **After-generation script**). The tracker is passed in as variables (`{{var::data.imagePrompt}}`), the script's final result is available to the HTML template as `{{scriptResult}}`, and a **Run script** icon in the tracker block re-runs it on demand (click it while it spins to cancel). With the Image Generation extension on ComfyUI, `/sd quiet=true {{var::data.imagePrompt}}` puts a rendered image in the Subject Appearance block. Imported Modules arrive with their script disabled. Full walkthrough: [docs/POST_GENERATION_SCRIPTS.md](docs/POST_GENERATION_SCRIPTS.md).
+A Module can run an STscript after each successful full generation (Module editor -> Tracker Generation -> **After-generation script**). The tracker is passed in as variables (`{{var::data.imagePrompt}}`), the script's final result is available to the HTML template as `{{scriptResult}}`, and a **Run script** icon in the tracker block re-runs it on demand (click it while it spins to cancel). With the Image Generation extension on ComfyUI, `/sd quiet=true {{var::data.imagePrompt}}` puts a rendered image in the Subject Appearance block. The Subject Appearance template ships with this script already filled in but disabled (tick **Run after full generation** to use it; the editor shows "Defined, not active" until then). Imported Modules always arrive with their script disabled. Full walkthrough: [docs/POST_GENERATION_SCRIPTS.md](docs/POST_GENERATION_SCRIPTS.md).
 
 ### Pre-made Modules
 

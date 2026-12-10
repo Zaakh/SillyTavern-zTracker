@@ -14,6 +14,7 @@ export const PostGenerationScriptSection: FC<{
   const config = selectedModule.postGenerationScript;
   // Initial open state only: a controlled `open` would collapse the section when the textarea is emptied mid-edit.
   const [initiallyOpen] = useState(() => !!config?.script);
+  const inactive = !!config?.script?.trim() && !config?.enabled;
   const edit = (patch: Partial<NonNullable<TrackerModule['postGenerationScript']>>) =>
     updateModule((module) => {
       module.postGenerationScript = { script: '', enabled: false, ...module.postGenerationScript, ...patch };
@@ -23,16 +24,27 @@ export const PostGenerationScriptSection: FC<{
     <details className="setting-row ztracker-post-generation-script" open={initiallyOpen}>
       <summary title="STscript that runs after each successful full generation of this Module, for example to render an image.">
         After-generation script
+        {inactive && (
+          <>
+            {' '}
+            <span className="ztracker-module-badge">Defined, not active</span>
+          </>
+        )}
       </summary>
       <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <input type="checkbox" checked={!!config?.enabled} onChange={(e) => edit({ enabled: e.target.checked })} />
         Run after full generation
       </label>
+      {inactive && (
+        <div className="notes">
+          Script is defined but won't run, and the Run script icon stays hidden, until this is ticked.
+        </div>
+      )}
       <textarea
         className="text_pole"
         style={{ width: '100%', resize: 'vertical' }}
         rows={4}
-        placeholder="/sd quiet=true {{var::data.imagePrompt}}"
+        placeholder="Example: /sd quiet=true {{var::data.imagePrompt}}"
         value={config?.script ?? ''}
         onChange={(e) => edit({ script: e.target.value })}
       />
