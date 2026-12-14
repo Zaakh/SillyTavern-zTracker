@@ -60,6 +60,7 @@ describe('createTrackerActions connection profile settings', () => {
     powerUserSettings?: Record<string, unknown>;
     sendResponse?: unknown;
     activeProfile?: Record<string, unknown>;
+    connectApiMap?: Record<string, unknown>;
   } = {}) {
     const constructPrompt = jest.fn((prompt: Array<{ role: string; content: string }>, _instruct?: unknown) =>
       prompt.map((message) => `[${message.role}]${message.content}`).join('|'));
@@ -112,7 +113,7 @@ describe('createTrackerActions connection profile settings', () => {
         chat: [{ original_avatar: 'avatar.png', extra: {} }],
         saveChat: async () => undefined,
         extensionSettings: { connectionManager: { profiles: [profile, ...(options.activeProfile ? [options.activeProfile] : [])] } },
-        CONNECT_API_MAP: textGenApiMap,
+        CONNECT_API_MAP: options.connectApiMap ?? textGenApiMap,
       },
       settingsManager: {
         getSettings: () => makeSettings({ profileId: profile.id, trackerSystemPromptMode: 'profile', ...(options.settings ?? {}) }),
@@ -298,6 +299,22 @@ describe('createTrackerActions connection profile settings', () => {
       startReplyWith: closedEmptyBlock,
       reasoningTemplateName: 'Gemma 4',
     }));
+  });
+
+  test('a hosted backend sends SillyTavern\'s own server, not the stale profile URL, through the sampler-preset merge', async () => {
+    const { actions, context, sendRequest } = setupTextCompletion({
+      connectApiMap: { textgenerationwebui: { selected: 'textgenerationwebui', type: 'openrouter' } },
+    });
+    context.getTextGenServer = jest.fn(() => 'https://openrouter.ai/api');
+
+    await actions.generateTracker(0);
+
+    expect(GEMMA_NON_REASONING_PROFILE['api-url']).toBe('http://127.0.0.1:8080');
+    expect((sendRequest.mock.calls[0] as unknown as [Record<string, unknown>])[0]).toMatchObject({
+      api_type: 'openrouter',
+      api_server: 'https://openrouter.ai/api',
+      temperature: 0.1,
+    });
   });
 
   describe('live Text Completion connection', () => {

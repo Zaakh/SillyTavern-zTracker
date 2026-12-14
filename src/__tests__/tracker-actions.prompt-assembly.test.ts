@@ -30,6 +30,8 @@ import {
 import { wrappedConversationRoleSpeakerLossFixture } from '../test-fixtures/tracker-prompt-fixtures.js';
 import { createDefaultTrackerModule, defaultSettings } from '../config.js';
 
+const { captureTrackerRequestDebugSnapshot } = await import('../ui/debug.js');
+
 const trackerPartsModule = await import('../tracker-parts.js');
 
 describe('createTrackerActions prompt assembly', () => {
@@ -2620,5 +2622,87 @@ describe('createTrackerActions prompt assembly', () => {
 
     const sentMessages = generateRequest.mock.calls[0][0].prompt;
     expect(sentMessages).toEqual([{ role: 'system', content: 'JSON TEMPLATE\n{"time":"string"}' }]);
+  });
+
+  describe('fixed-server Text Completion backends', () => {
+    const STALE_URL = 'http://127.0.0.1:8080';
+    const fixedServerTypes = ['openrouter', 'togetherai', 'mancer', 'infermaticai', 'dreamgen', 'featherless'];
+    const getTextGenServer = (type: string) => `https://${type}.provider.example`;
+
+    function makeSavedTextActions(apiType: string, profile: Record<string, unknown>) {
+      return createTrackerActions({
+        globalContext: {
+          chat: [{ original_avatar: 'avatar.png', extra: {} }],
+          saveChat: async () => undefined,
+          extensionSettings: { connectionManager: { profiles: [profile] } },
+          CONNECT_API_MAP: { [`${apiType}-text`]: { selected: 'textgenerationwebui', type: apiType } },
+        },
+        settingsManager: {
+          getSettings: () => makeSettings({ connectionSource: 'saved', profileId: 'profile-1', trackerSystemPromptMode: 'profile' }),
+        } as any,
+        generator: { generateRequest: jest.fn(), abortRequest: jest.fn() } as any,
+        pendingRequests: new Map(),
+        renderTrackerWithDeps: renderTrackerWithDepsMock,
+        importMetaUrl: TEST_IMPORT_META_URL,
+      });
+    }
+
+    async function runSaved(apiType: string, options: { withHostServer?: boolean } = {}) {
+      const textCompletionProcessRequest = jest.fn(async () => ({ content: { time: '10:00:00' } }));
+      const context = makeContext({ textCompletionProcessRequest });
+      if (options.withHostServer !== false) context.getTextGenServer = jest.fn(getTextGenServer);
+      installSillyTavernContext(context);
+      buildPromptMock.mockResolvedValue(makeBuiltPromptResult());
+      const profile = makeProfile({ api: `${apiType}-text`, model: 'saved-model', 'api-url': STALE_URL });
+      const profileBefore = structuredClone(profile);
+
+      await makeSavedTextActions(apiType, profile).generateTracker(0);
+
+      expect(profile).toEqual(profileBefore);
+      return (textCompletionProcessRequest.mock.calls[0] as any[])[0];
+    }
+
+    test.each(fixedServerTypes)('a saved %s profile with a stale server URL is sent to SillyTavern\'s own server', async (apiType) => {
+      const requestData = await runSaved(apiType);
+      expect(requestData).toEqual(expect.objectContaining({ api_type: apiType, api_server: getTextGenServer(apiType) }));
+    });
+
+    test('the live OpenRouter connection with a stale server URL is sent to SillyTavern\'s own server', async () => {
+      const textCompletionProcessRequest = jest.fn(async () => ({ content: { time: '10:00:00' } }));
+      const context = makeActiveTextRuntimeContext({
+        profileOverrides: { api: 'openrouter-text', api_server: STALE_URL },
+        textCompletionProcessRequest,
+      });
+      context.getTextGenServer = jest.fn(getTextGenServer);
+      installSillyTavernContext(context);
+      buildPromptMock.mockResolvedValue(makeBuiltPromptResult());
+
+      await createActiveTrackerActions().generateTracker(0);
+
+      expect(textCompletionProcessRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ api_type: 'openrouter', api_server: getTextGenServer('openrouter') }),
+        expect.any(Object),
+        true,
+        expect.any(AbortSignal),
+      );
+    });
+
+    test('without the host getTextGenServer a fixed-server type sends no api_server', async () => {
+      const requestData = await runSaved('openrouter', { withHostServer: false });
+      expect(requestData.api_server).toBeUndefined();
+    });
+
+    test.each(['llamacpp', 'ooba'])('a saved %s profile keeps its recorded server URL', async (apiType) => {
+      const requestData = await runSaved(apiType);
+      expect(requestData).toEqual(expect.objectContaining({ api_type: apiType, api_server: STALE_URL }));
+    });
+
+    test.each([
+      ['openrouter', getTextGenServer('openrouter')],
+      ['llamacpp', STALE_URL],
+    ])('the debug snapshot for a saved %s profile shows the server actually used', async (apiType, expectedServer) => {
+      await runSaved(apiType);
+      expect(captureTrackerRequestDebugSnapshot).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ apiServer: expectedServer }));
+    });
   });
 });

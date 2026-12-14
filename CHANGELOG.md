@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.28.1] - 2026-12-14
+
+### Fixed
+
+- Modules using a hosted Text Completion backend (OpenRouter, Together AI, Mancer, Infermatic AI, DreamGen, Featherless) now always reach that provider's server. Before, a leftover local Server URL in the connection profile (for example `http://127.0.0.1:8080`) sent tracker requests to the wrong place. The profile itself is not changed, and Diagnostics now show the server actually used.
+
 ## [2.28.0] - 2026-12-10
 
 ### Added

@@ -197,6 +197,9 @@ const TRACKER_MODULE_RECORDS_KEY = 'byId';
 const TRACKER_PARTS_META_KEY = 'partsMeta';
 /** Per-Module record of the World Info a generation used; lives only under `byId[moduleId]`. */
 const WORLD_INFO_RECORD_KEY = 'worldInfo';
+// Text Completion backends whose server SillyTavern hardcodes (mirrors the switch in SillyTavern's
+// getTextGenServer, public/scripts/textgen-settings.js); update when SillyTavern adds a hosted backend.
+const FIXED_SERVER_TEXTGEN_TYPES = new Set(['openrouter', 'togetherai', 'mancer', 'infermaticai', 'dreamgen', 'featherless']);
 
 /** Defines the callback contract consumed by the extracted context-menu tracker actions module. */
 export type ContextMenuTrackerActionsDependencies = {
@@ -594,8 +597,15 @@ export function createTrackerActions(options: {
     };
   }
 
-  /** Resolves the effective text-generation API server URL across saved and live SillyTavern profile shapes. */
-  function getProfileApiServer(profile: any, source: 'active' | 'saved'): string | undefined {
+  /**
+   * Resolves the effective text-generation API server URL across saved and live SillyTavern profile shapes.
+   * Backends whose server SillyTavern fixes always use SillyTavern's own URL: a recorded one is a stale leftover.
+   */
+  function getProfileApiServer(profile: any, source: 'active' | 'saved', apiType: string | undefined): string | undefined {
+    if (apiType && FIXED_SERVER_TEXTGEN_TYPES.has(apiType)) {
+      const getTextGenServer = (SillyTavern.getContext() as { getTextGenServer?: (type: string) => string }).getTextGenServer;
+      return typeof getTextGenServer === 'function' ? getTextGenServer(apiType) : undefined;
+    }
     const candidateValues = source === 'active'
       ? [
           profile?.api_server,
@@ -977,7 +987,7 @@ export function createTrackerActions(options: {
           max_tokens: options.maxTokens,
           model: options.profile?.model,
           api_type: options.selectedApiType ?? options.profile?.api,
-          api_server: getProfileApiServer(options.profile, options.connectionSource),
+          api_server: getProfileApiServer(options.profile, options.connectionSource, options.selectedApiType),
           ...(secretId ? { secret_id: secretId } : {}),
           stop: stoppingStrings,
           stopping_strings: stoppingStrings,
@@ -1028,7 +1038,7 @@ export function createTrackerActions(options: {
           max_tokens: options.maxTokens,
           model: options.profile?.model,
           api_type: options.selectedApiType ?? options.profile?.api,
-          api_server: getProfileApiServer(options.profile, options.connectionSource),
+          api_server: getProfileApiServer(options.profile, options.connectionSource, options.selectedApiType),
           ...(secretId ? { secret_id: secretId } : {}),
           stop: effective.stopStrings,
           stopping_strings: effective.stopStrings,
@@ -1193,7 +1203,7 @@ export function createTrackerActions(options: {
           api: selectedApi,
           apiType: selectedApiMap?.type,
           model: typeof profile?.model === 'string' ? profile.model : undefined,
-          apiServer: getProfileApiServer(profile, resolvedConnection.source),
+          apiServer: getProfileApiServer(profile, resolvedConnection.source, selectedApiMap?.type),
           presetName: effective.presetName,
           instructName: effective.instructName,
           contextName: effective.contextName,
