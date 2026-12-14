@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.29.0] - 2026-12-14
+
 ### Added
 
 - **Character Appearance** pre-made Module template: a fuller visual description of one non-user character (presentation, skin tone, build, body proportions, face, eyes, hair, non-human features, clothing, footwear, state of dress, pose, gaze, condition) plus a `view` part that records whether {{user}} sees them in person or as a photo they sent.
