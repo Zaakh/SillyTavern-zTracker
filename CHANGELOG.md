@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.29.0] - 2026-12-14
+
+### Added
+
+- **Character Appearance** pre-made Module template: a fuller visual description of one non-user character (presentation, skin tone, build, body proportions, face, eyes, hair, non-human features, clothing, footwear, state of dress, pose, gaze, condition) plus a `view` part that records whether {{user}} sees them in person or as a photo they sent.
+- **Image Prompt (MOSS)** pre-made Module template: writes one MOSS-Image-SFT prompt from the chained snapshots of other Modules (Character Appearance by default; a scene Module can be added), with a copy button and the disabled `/sd` image script. Revised prompt format in `docs/MOSS_PROMPTING.md` (80-200 words, explicit age, closing no-text clause).
+
+### Changed
+
+- Fresh installs seed Character Appearance and Image Prompt (MOSS) (both disabled) instead of Subject Appearance.
+
+### Removed
+
+- `templates/modules/subject-appearance.json`. Existing Subject Appearance Modules, their presets and stored data are unaffected.
+
 ## [2.28.1] - 2026-12-14
 
 ### Fixed

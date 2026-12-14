@@ -166,10 +166,11 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
     'zTracker-SceneTracker-1.1': 'ebc81431619a',
     'zTracker-PlotLog-1.1': 'd7dfb1871836',
     'zTracker-PlotSteer-1.1': '7f63cdc92ddd',
-    'zTracker-SubjectAppearance-1.0': '7dde711757d6',
+    'zTracker-CharacterAppearance-1.0': '19fd2f43528e',
+    'zTracker-ImagePromptMoss-1.0': '2d07b492d3c2',
   };
 
-  test.each(['scene-tracker.json', 'plot-log.json', 'plot-steer.json', 'subject-appearance.json'])(
+  test.each(['scene-tracker.json', 'plot-log.json', 'plot-steer.json', 'character-appearance.json', 'image-prompt-moss.json'])(
     '%s system-prompt content hash matches its declared preset version',
     (fileName) => {
       const { systemPrompt } = loadTemplate(fileName);
@@ -196,60 +197,128 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
     expect(chainedEntry?.entry).toEqual({ target: 'plot-log', count: 3 });
   });
 
-  const SUBJECT_APPEARANCE_SAMPLE = {
+  const CHARACTER_APPEARANCE_SAMPLE = {
+    view: { medium: 'photo', camera: 'mirror selfie, phone in hand', framing: 'full body, eye level', surroundings: 'bedroom wardrobe' },
     permanent: {
       name: 'Mira',
+      presentation: 'feminine adult woman',
       ageImpression: 'mid twenties',
-      build: 'slim',
+      skinTone: 'fair, cool undertone',
+      heightAndBuild: 'average height, slim',
+      bodyProportions: 'narrow shoulders, small bust, defined waist, narrow hips, long legs',
       face: 'oval face, freckles',
       eyes: 'green',
       naturalHair: 'long auburn',
+      facialHair: 'none',
+      nonHumanFeatures: 'none',
       distinguishingMarks: 'none',
     },
     current: {
-      outfit: 'navy coat',
-      accessories: 'silver necklace',
       hairstyle: 'braided over one shoulder',
       makeup: 'none',
+      upperBody: 'navy wool coat, tailored fit',
+      lowerBody: 'black jeans, slim fit',
+      footwear: 'white <sneakers> & laces',
+      accessories: 'silver necklace',
+      stateOfDress: 'neat',
       expression: 'neutral',
       pose: 'arms crossed',
       gaze: 'at the viewer',
-      condition: 'neat',
+      condition: 'unremarkable',
     },
-    imagePrompt: 'A half-body portrait of a slim woman with <green> eyes & freckles.',
   };
 
-  test('subject-appearance.json parses, imports, and renders with a copyable prompt', () => {
-    const module = createImportedTrackerModule(loadTemplate('subject-appearance.json'), []);
+  const IMAGE_PROMPT_SAMPLE = {
+    subject: 'Mira, mirror selfie',
+    imagePrompt: 'A mirror selfie of a slim woman with <green> eyes & freckles. No text, logos or watermarks.',
+  };
+
+  test('character-appearance.json parses, imports, and renders every field with no copy row or image', () => {
+    const template = loadTemplate('character-appearance.json');
+    const module = createImportedTrackerModule(template, []);
     const schema = module.schema.presets[module.schema.preset].value;
 
-    expect(module.id).toBe('subject-appearance');
+    expect(module.id).toBe('character-appearance');
+    expect(module.name).toBe('Character Appearance');
+    expect(module.systemPrompt.savedName).toBe('zTracker-CharacterAppearance-1.0');
     expect(module.auto.enabled).toBe(false);
     expect(module.injection.includeLastXMessages).toBe(0);
     expect(module.injection.transformPreset).toBe('flat');
     expect(module.connection.source).toBe('active');
     expect(module.generation.includeModules).toEqual([{ target: 'self', count: 3 }]);
-    expect(module.generation.worldInfoPolicyMode).toBe('include_all');
-    expect(resolveTopLevelPartsOrder(schema)).toEqual(['permanent', 'current', 'imagePrompt']);
+    expect(template.postGenerationScript).toBeUndefined();
+    expect((schema as any).properties.imagePrompt).toBeUndefined();
+    // `view` is generated first, and `current` depends on it.
+    expect(resolveTopLevelPartsOrder(schema)).toEqual(['view', 'permanent', 'current']);
 
-    const html = renderModuleHtml(module, SUBJECT_APPEARANCE_SAMPLE);
-    expect(html).toContain('Mira');
+    const html = renderModuleHtml(module, CHARACTER_APPEARANCE_SAMPLE);
+    for (const group of ['view', 'permanent', 'current'] as const) {
+      for (const value of Object.values(CHARACTER_APPEARANCE_SAMPLE[group])) {
+        // Values are HTML-escaped, so compare against the escaped form.
+        expect(html).toContain(String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+      }
+    }
+    expect(html).not.toContain('data-ztracker-copy');
+    expect(html).not.toContain('<img');
+  });
+
+  test('character-appearance.json: every required schema field is rendered by the HTML template', () => {
+    const module = createImportedTrackerModule(loadTemplate('character-appearance.json'), []);
+    const schema = module.schema.presets[module.schema.preset].value as any;
+    for (const [group, def] of Object.entries<any>(schema.properties)) {
+      for (const field of def.required) {
+        expect(module.schema.presets[module.schema.preset].html).toContain(`data.${group}.${field}`);
+      }
+    }
+  });
+
+  test('character-appearance.json keeps its id next to an existing subject-appearance Module', () => {
+    const legacy = { ...createImportedTrackerModule(loadTemplate('plot-log.json'), []), id: 'subject-appearance' };
+    const imported = createImportedTrackerModule(loadTemplate('character-appearance.json'), [legacy]);
+    expect(imported.id).toBe('character-appearance');
+    expect(legacy.id).toBe('subject-appearance');
+  });
+
+  test('image-prompt-moss.json imports with its chain, disabled script and copyable prompt', () => {
+    const characterAppearance = createImportedTrackerModule(loadTemplate('character-appearance.json'), []);
+    const template = loadTemplate('image-prompt-moss.json');
+    const imagePrompt = createImportedTrackerModule(template, [characterAppearance]);
+    const script = { script: '/sd quiet=true {{var::data.imagePrompt}}', enabled: false };
+
+    expect(imagePrompt.id).toBe('image-prompt-moss');
+    expect(imagePrompt.systemPrompt.savedName).toBe('zTracker-ImagePromptMoss-1.0');
+    expect(imagePrompt.auto.enabled).toBe(false);
+    expect(imagePrompt.injection.includeLastXMessages).toBe(0);
+    expect(imagePrompt.generation.includeModules).toEqual([
+      { target: 'self', count: 0 },
+      { target: 'character-appearance', count: 1 },
+    ]);
+    expect(imagePrompt.generation.worldInfoPolicyMode).toBe('exclude_all');
+    expect(imagePrompt.generation.skipCharacterCardInTrackerGeneration).toBe(true);
+    expect(template.postGenerationScript).toEqual(script);
+    expect(imagePrompt.postGenerationScript).toEqual(script);
+
+    const html = renderModuleHtml(imagePrompt, IMAGE_PROMPT_SAMPLE);
+    expect(html).toContain('Mira, mirror selfie');
     expect(html).toContain('data-ztracker-copy="image-prompt"');
     expect(html).toContain('data-ztracker-copy-source="image-prompt"');
     // Values are HTML-escaped, so markup characters cannot be injected through the copy source.
     expect(html).toContain('&lt;green&gt; eyes &amp; freckles');
+    expect(html).not.toContain('<img');
+    expect(renderModuleHtml(imagePrompt, IMAGE_PROMPT_SAMPLE, 'user/images/Mira/Mira_1.png')).toContain(
+      '<img class="ztracker-script-image" src="user/images/Mira/Mira_1.png" alt="Mira, mirror selfie">',
+    );
   });
 
-  test('subject-appearance.json shows the script result image above the collapsed details, and none without it', () => {
-    const module = createImportedTrackerModule(loadTemplate('subject-appearance.json'), []);
-    const script = { script: '/sd quiet=true {{var::data.imagePrompt}}', enabled: false };
-    expect(module.postGenerationScript).toEqual(script);
-    expect(loadTemplate('subject-appearance.json').postGenerationScript).toEqual(script);
+  test('image-prompt-moss.json chained entry is eligible after Character Appearance and dormant when it is disabled', () => {
+    const characterAppearance = createImportedTrackerModule(loadTemplate('character-appearance.json'), []);
+    const imagePrompt = createImportedTrackerModule(loadTemplate('image-prompt-moss.json'), [characterAppearance]);
 
-    const withImage = renderModuleHtml(module, SUBJECT_APPEARANCE_SAMPLE, 'user/images/Mira/Mira_1.png');
-    expect(withImage).toContain('<img class="ztracker-script-image" src="user/images/Mira/Mira_1.png" alt="Mira">');
-    expect(withImage.indexOf('<img')).toBeLessThan(withImage.indexOf('<details>'));
-    expect(renderModuleHtml(module, SUBJECT_APPEARANCE_SAMPLE)).not.toContain('<img');
+    const chained = (modules: TrackerModule[]) =>
+      resolveTrackerModuleIncludeEntries(imagePrompt, modules).find((entry) => !entry.isSelf);
+    expect(chained([characterAppearance, imagePrompt])?.entry).toEqual({ target: 'character-appearance', count: 1 });
+    expect(chained([characterAppearance, imagePrompt])?.eligible).toBe(true);
+    expect(chained([{ ...characterAppearance, enabled: false }, imagePrompt])?.eligible).toBe(false);
   });
 
   // Each shipped template's connection must resolve against SillyTavern's active connection
@@ -272,7 +341,8 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
     'plot-steer.json': {
       content: '```json\n{"nextBeat":"Do X","pacing":"hold"}\n```',
     },
-    'subject-appearance.json': { content: '```json\n{}\n```' },
+    'character-appearance.json': { content: '```json\n{}\n```' },
+    'image-prompt-moss.json': { content: '```json\n{}\n```' },
   };
 
   // plot-log.json and plot-steer.json ship in JSON Prompt Engineering mode, so their requests go
@@ -283,7 +353,8 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
   const PARSED_RESPONSE_BY_FILE: Record<string, unknown> = {
     'plot-log.json': { arc: 'a', openThreads: [], recentEvents: [], stakes: 's' },
     'plot-steer.json': { nextBeat: 'Do X', pacing: 'hold' },
-    'subject-appearance.json': SUBJECT_APPEARANCE_SAMPLE,
+    'character-appearance.json': CHARACTER_APPEARANCE_SAMPLE,
+    'image-prompt-moss.json': IMAGE_PROMPT_SAMPLE,
   };
 
   describe('shipped templates resolve a generation-ready connection without extra setup', () => {
@@ -299,7 +370,7 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
       globalThis.structuredClone = originalStructuredClone;
     });
 
-    test.each(['scene-tracker.json', 'plot-log.json', 'plot-steer.json', 'subject-appearance.json'])(
+    test.each(['scene-tracker.json', 'plot-log.json', 'plot-steer.json', 'character-appearance.json', 'image-prompt-moss.json'])(
       '%s generates without the "select a connection profile" error when SillyTavern has an active connection',
       async (fileName) => {
         const context = makeContext({
@@ -373,7 +444,7 @@ describe('shipped templates reference transform presets by key only', () => {
     return key && builtInKeys.includes(key) ? null : `selects non-built-in preset "${key}"`;
   }
 
-  test.each(['scene-tracker.json', 'plot-log.json', 'plot-steer.json', 'subject-appearance.json'])('%s selects a built-in key and embeds no list', (fileName) => {
+  test.each(['scene-tracker.json', 'plot-log.json', 'plot-steer.json', 'character-appearance.json', 'image-prompt-moss.json'])('%s selects a built-in key and embeds no list', (fileName) => {
     expect(presetProblem(loadTemplate(fileName))).toBeNull();
   });
 
@@ -391,7 +462,7 @@ describe('shipped templates reference transform presets by key only', () => {
 });
 
 describe('shipped templates use the Flat preset', () => {
-  test.each(['scene-tracker.json', 'plot-log.json', 'plot-steer.json', 'subject-appearance.json'])('%s selects flat and formats a bracket block', (fileName) => {
+  test.each(['scene-tracker.json', 'plot-log.json', 'plot-steer.json', 'character-appearance.json', 'image-prompt-moss.json'])('%s selects flat and formats a bracket block', (fileName) => {
     const template = loadTemplate(fileName);
     expect(template.injection?.transformPreset).toBe('flat');
     const module = createImportedTrackerModule(template, [], JSON.parse(JSON.stringify(defaultSettings.transformPresets)));

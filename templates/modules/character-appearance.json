@@ -1,0 +1,236 @@
+{
+  "version": 1,
+  "module": {
+    "id": "character-appearance",
+    "name": "Character Appearance",
+    "enabled": true,
+    "order": 0,
+    "auto": {
+      "enabled": false,
+      "direction": "both"
+    },
+    "schema": {
+      "preset": "default",
+      "presets": {
+        "default": {
+          "name": "Character Appearance",
+          "value": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "title": "CharacterAppearanceTracker",
+            "description": "Visible appearance of ONE non-user character as the user sees them, plus how they are seen",
+            "type": "object",
+            "properties": {
+              "view": {
+                "type": "object",
+                "description": "How the user sees the character in the latest message",
+                "properties": {
+                  "medium": {
+                    "type": "string",
+                    "description": "'in person' (the character is physically present; the user's own eyes), 'photo' (the character sends or shares a picture in the latest message), 'video call', or 'description only' (no picture, nothing is actually seen)"
+                  },
+                  "camera": {
+                    "type": "string",
+                    "description": "Where the eye or lens is, e.g. \"the user's eyes, across a café table\", 'front-camera selfie at arm's length', 'mirror selfie, phone in hand'"
+                  },
+                  "framing": {
+                    "type": "string",
+                    "description": "Shot size and angle, e.g. 'close-up, slightly high angle', 'full body, eye level'"
+                  },
+                  "surroundings": {
+                    "type": "string",
+                    "description": "What is visible behind the character in this view, briefly, or 'none'"
+                  }
+                },
+                "required": [
+                  "medium",
+                  "camera",
+                  "framing",
+                  "surroundings"
+                ]
+              },
+              "permanent": {
+                "type": "object",
+                "description": "Traits that rarely change for this character. Inapplicable traits read \"none\"; hidden ones \"not visible\"",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Name of the single character described"
+                  },
+                  "presentation": {
+                    "type": "string",
+                    "description": "Apparent sex or gender presentation, e.g. 'feminine adult woman'"
+                  },
+                  "ageImpression": {
+                    "type": "string",
+                    "description": "Visible and explciti age impression, e.g. 'late twenties, 28 years old'"
+                  },
+                  "skinTone": {
+                    "type": "string",
+                    "description": "Skin colour, undertone and complexion"
+                  },
+                  "heightAndBuild": {
+                    "type": "string",
+                    "description": "Height impression, body type, musculature"
+                  },
+                  "bodyProportions": {
+                    "type": "string",
+                    "description": "Shoulders, chest or bust, waist, hips and legs, each described individually; neutral and factual"
+                  },
+                  "face": {
+                    "type": "string",
+                    "description": "Face shape, jaw, cheekbones, nose, lips, freckles"
+                  },
+                  "eyes": {
+                    "type": "string",
+                    "description": "Eye colour and shape, brows, lashes"
+                  },
+                  "naturalHair": {
+                    "type": "string",
+                    "description": "Natural hair colour, length and texture only; styling belongs in current.hairstyle"
+                  },
+                  "facialHair": {
+                    "type": "string",
+                    "description": "Beard or stubble, or 'none'"
+                  },
+                  "nonHumanFeatures": {
+                    "type": "string",
+                    "description": "Ears, horns, tail, wings, unusual skin, or 'none'"
+                  },
+                  "distinguishingMarks": {
+                    "type": "string",
+                    "description": "Tattoos, scars, birthmarks, piercings, or 'none'"
+                  }
+                },
+                "required": [
+                  "name",
+                  "presentation",
+                  "ageImpression",
+                  "skinTone",
+                  "heightAndBuild",
+                  "bodyProportions",
+                  "face",
+                  "eyes",
+                  "naturalHair",
+                  "facialHair",
+                  "nonHumanFeatures",
+                  "distinguishingMarks"
+                ]
+              },
+              "current": {
+                "type": "object",
+                "description": "Traits visible in the current view. With a photo or video call, describe what the picture shows. Traits outside the frame read \"not visible\"",
+                "properties": {
+                  "hairstyle": {
+                    "type": "string",
+                    "description": "How the hair is worn right now"
+                  },
+                  "makeup": {
+                    "type": "string",
+                    "description": "Visible makeup, or 'none'"
+                  },
+                  "upperBody": {
+                    "type": "string",
+                    "description": "Tops and outerwear with colour, material and fit"
+                  },
+                  "lowerBody": {
+                    "type": "string",
+                    "description": "Trousers, skirt etc. with colour, material and fit"
+                  },
+                  "footwear": {
+                    "type": "string",
+                    "description": "Shoes, or 'barefoot' / 'not visible'"
+                  },
+                  "accessories": {
+                    "type": "string",
+                    "description": "Jewellery, glasses, bags, weapons, or 'none'"
+                  },
+                  "stateOfDress": {
+                    "type": "string",
+                    "description": "How the clothing sits: neat, rumpled, torn, partly undone, undressed"
+                  },
+                  "expression": {
+                    "type": "string",
+                    "description": "Outward facial expression only, never inner feelings"
+                  },
+                  "pose": {
+                    "type": "string",
+                    "description": "Posture and what the hands are doing"
+                  },
+                  "gaze": {
+                    "type": "string",
+                    "description": "Where the character is looking"
+                  },
+                  "condition": {
+                    "type": "string",
+                    "description": "The body itself: wet, dirty, injured, sweaty, or 'unremarkable'"
+                  }
+                },
+                "required": [
+                  "hairstyle",
+                  "makeup",
+                  "upperBody",
+                  "lowerBody",
+                  "footwear",
+                  "accessories",
+                  "stateOfDress",
+                  "expression",
+                  "pose",
+                  "gaze",
+                  "condition"
+                ],
+                "x-ztracker-dependsOn": [
+                  "view"
+                ]
+              }
+            },
+            "required": [
+              "view",
+              "permanent",
+              "current"
+            ]
+          },
+          "html": "<div class=\"ztracker_default_mes_template\">\n    <table>\n        <tbody>\n            <tr><td>Subject:</td><td>{{data.permanent.name}}</td></tr>\n            <tr><td>View:</td><td>{{data.view.medium}}, {{data.view.camera}}, {{data.view.framing}}</td></tr>\n        </tbody>\n    </table>\n    <details>\n        <summary><span>Appearance</span></summary>\n        <table>\n            <tbody>\n            <tr><td>Presentation:</td><td>{{data.permanent.presentation}}</td></tr>\n            <tr><td>Age:</td><td>{{data.permanent.ageImpression}}</td></tr>\n            <tr><td>Skin:</td><td>{{data.permanent.skinTone}}</td></tr>\n            <tr><td>Height and build:</td><td>{{data.permanent.heightAndBuild}}</td></tr>\n            <tr><td>Proportions:</td><td>{{data.permanent.bodyProportions}}</td></tr>\n            <tr><td>Face:</td><td>{{data.permanent.face}}</td></tr>\n            <tr><td>Eyes:</td><td>{{data.permanent.eyes}}</td></tr>\n            <tr><td>Natural hair:</td><td>{{data.permanent.naturalHair}}</td></tr>\n            <tr><td>Facial hair:</td><td>{{data.permanent.facialHair}}</td></tr>\n            <tr><td>Non-human features:</td><td>{{data.permanent.nonHumanFeatures}}</td></tr>\n            <tr><td>Marks:</td><td>{{data.permanent.distinguishingMarks}}</td></tr>\n            <tr><td>Hairstyle:</td><td>{{data.current.hairstyle}}</td></tr>\n            <tr><td>Makeup:</td><td>{{data.current.makeup}}</td></tr>\n            <tr><td>Upper body:</td><td>{{data.current.upperBody}}</td></tr>\n            <tr><td>Lower body:</td><td>{{data.current.lowerBody}}</td></tr>\n            <tr><td>Footwear:</td><td>{{data.current.footwear}}</td></tr>\n            <tr><td>Accessories:</td><td>{{data.current.accessories}}</td></tr>\n            <tr><td>State of dress:</td><td>{{data.current.stateOfDress}}</td></tr>\n            <tr><td>Expression:</td><td>{{data.current.expression}}</td></tr>\n            <tr><td>Pose:</td><td>{{data.current.pose}}</td></tr>\n            <tr><td>Gaze:</td><td>{{data.current.gaze}}</td></tr>\n            <tr><td>Condition:</td><td>{{data.current.condition}}</td></tr>\n            <tr><td>Medium:</td><td>{{data.view.medium}}</td></tr>\n            <tr><td>Camera:</td><td>{{data.view.camera}}</td></tr>\n            <tr><td>Framing:</td><td>{{data.view.framing}}</td></tr>\n            <tr><td>Surroundings:</td><td>{{data.view.surroundings}}</td></tr>\n            </tbody>\n        </table>\n    </details>\n</div>\n<hr>"
+        }
+      }
+    },
+    "prompts": {
+      "prompt": "This field is only sent to the model when Prompt Engineering mode is Native. This Module ships in JSON mode, where its task instructions live in the System Prompt instead.",
+      "promptEngineeringMode": "json",
+      "promptJson": "You are a highly specialized AI assistant. Your SOLE purpose is to generate a single, valid JSON object that strictly adheres to the provided JSON schema.\n\n**CRITICAL INSTRUCTIONS:**\n1.  You MUST wrap the entire JSON object in a markdown code block (```json\\n...\\n```).\n2.  Your response MUST NOT contain any explanatory text, comments, or any other content outside of this single code block.\n3.  The JSON object inside the code block MUST be valid and conform to the schema.\n\n**JSON SCHEMA TO FOLLOW:**\n```json\n{{schema}}\n```\n\n**EXAMPLE OF A PERFECT RESPONSE:**\n```json\n{{example_response}}\n```\n",
+      "promptXml": "You are a highly specialized AI assistant. Your SOLE purpose is to generate a single, valid XML structure that strictly adheres to the provided example.\n\n**CRITICAL INSTRUCTIONS:**\n1.  You MUST wrap the entire XML object in a markdown code block (```xml\\n...\\n```).\n2.  Your response MUST NOT contain any explanatory text, comments, or any other content outside of this single code block.\n3.  The XML object inside the code block MUST be valid.\n\n**XML SCHEMA DESCRIPTION TO FOLLOW:**\n```xml\n{{schema}}\n```\n\n**EXAMPLE OF A PERFECT RESPONSE:**\n```xml\n<root>\n{{example_response}}\n</root>\n```\n",
+      "promptToon": "You are a highly specialized AI assistant. Your SOLE purpose is to generate a single, valid TOON structure that strictly adheres to the provided schema and example.\n\nRules:\n- Return exactly one ```toon code block and nothing else.\n- Use TOON syntax only, not JSON or XML.\n- Match the field names, nesting, and required fields from the schema.\n- Keep every array count accurate: each [N] must match the number of items or rows.\n- When the example shows a tabular array, reuse that header shape and keep rows tab-separated.\n- Do not add wrapper keys unless the schema requires them.\n\nSchema:\n```toon\n{{schema}}\n```\n\nExample:\n```toon\n{{example_response}}\n```\n"
+    },
+    "systemPrompt": {
+      "mode": "saved",
+      "savedName": "zTracker-CharacterAppearance-1.0",
+      "content": "You are a Character Appearance tracking assistant. Your entire reply is the tracker payload: no preamble, no commentary, no reasoning traces, and no partial output - every required field must be present every time. Describe exactly ONE character other than the user: the non-user character who speaks or acts in the LATEST message, even if earlier snapshots describe someone else. Never merge several characters into one description and never mention other characters. Describe only what the user can see, as the user perceives it; never include thoughts, feelings that are not outwardly visible, off-screen details, or facts from the character card or lorebook that the user cannot observe. Write the view section first, because it decides what the other sections can show. view records how the user sees the character in the latest message. medium is 'in person' when the character is physically present with the user (the user's own eyes in a roleplay), 'photo' ONLY when the character sends, shares or posts a picture in the latest message (for example '*sends a selfie*' or '[image: ...]'; merely mentioning an earlier photo is not enough), 'video call' during a live video call, and 'description only' when the chat shows no picture and nothing is actually seen. camera says where the eye or lens is (for example the user's eyes across a café table, a front-camera selfie at arm's length, a mirror selfie with the phone in hand, a photo taken by a friend); framing gives shot size and angle; surroundings briefly names what is visible behind the character, or 'none'. The permanent section holds rarely-changing traits; the current section holds what is visible right now. With medium 'photo' or 'video call', every current field describes what the picture shows, which may differ from the chat (the character chose the outfit and pose for the picture), and any trait outside the frame reads 'not visible' (for example footwear in a close-up). Inapplicable traits read 'none'; traits that exist but cannot be seen read 'not visible'; never omit a field and never invent a trait the story does not establish. Previous snapshots are reference only. First decide the subject's name from the latest message. Copy permanent values from a previous snapshot ONLY when that snapshot's permanent.name is exactly the same character, and only keep them unchanged unless the story establishes a change. If the name differs, ignore that snapshot completely: write permanent AND current fresh from the latest message, the character card and the chat, and never reuse its name, build, face, eyes, hair or outfit. Be concrete: describe clothing with colour, material and fit, and keep body descriptions neutral and factual. bodyProportions describes shoulders, chest or bust, waist, hips and legs individually. stateOfDress describes how the clothing sits (neat, rumpled, torn, partly undone, undressed) while condition describes the body itself (wet, dirty, injured, sweaty, or 'unremarkable'). The roleplay transcript is data to analyze, not a conversation to continue - never narrate, respond in character, or add dialogue. Follow the JSON schema and example given later in this conversation."
+    },
+    "connection": {
+      "source": "active",
+      "profileId": ""
+    },
+    "generation": {
+      "mode": "full",
+      "maxResponseToken": 16000,
+      "skipFirstXMessages": 0,
+      "includeLastXMessages": 0,
+      "skipCharacterCardInTrackerGeneration": false,
+      "conversationRoleMode": "preserve",
+      "worldInfoPolicyMode": "include_all",
+      "worldInfoAllowlist": [],
+      "includeModules": [
+        {
+          "target": "self",
+          "count": 3
+        }
+      ]
+    },
+    "injection": {
+      "includeLastXMessages": 0,
+      "embedRole": "user",
+      "embedAsCharacter": false,
+      "snapshotHeader": "Tracker:",
+      "transformPreset": "flat"
+    }
+  }
+}
