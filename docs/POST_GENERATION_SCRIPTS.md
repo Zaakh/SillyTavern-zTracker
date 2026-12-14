@@ -1,6 +1,6 @@
 # After-generation scripts
 
-A Module can run an [STscript](https://docs.sillytavern.app/usage/st-script/) after each successful **full** generation. The driving use case is **Subject Appearance**: its `imagePrompt` is rendered by ComfyUI through SillyTavern's Image Generation extension, and the picture is shown inside the tracker block.
+A Module can run an [STscript](https://docs.sillytavern.app/usage/st-script/) after each successful **full** generation. The driving use case is the **Image Prompt (MOSS)** Module: its `imagePrompt` is rendered by ComfyUI through SillyTavern's Image Generation extension, and the picture is shown inside the tracker block.
 
 ```
 full generation OK -> tracker saved -> script runs (not awaited)
@@ -18,12 +18,12 @@ full generation OK -> tracker saved -> script runs (not awaited)
 
 ## 2. Module setup
 
-Enable the **Subject Appearance** Module (it ships with a fresh install, disabled; otherwise import `templates/modules/subject-appearance.json`). Its HTML template already contains the image block (see section 4).
+Enable the **Character Appearance** and **Image Prompt (MOSS)** Modules (they ship with a fresh install, disabled; otherwise import `templates/modules/character-appearance.json` first, then `templates/modules/image-prompt-moss.json`). Image Prompt's HTML template already contains the image block (see section 4).
 
 In the Module editor, **Tracker Generation -> After-generation script**:
 
 1. The Module ships with the script `/sd quiet=true {{var::data.imagePrompt}}`, disabled. Review it, then tick **Run after full generation**. The section shows "Defined, not active" until you do.
-2. Older installs whose Subject Appearance Module has no script: paste the script above into the field, or re-import `templates/modules/subject-appearance.json`.
+2. Older installs whose Image Prompt Module has no script: paste the script above into the field, or re-import `templates/modules/image-prompt-moss.json`. An older Subject Appearance Module keeps whatever script it has; its `imagePrompt` field works with the same script.
 
 An imported Module keeps its script text but arrives **disabled**, so a file can never run commands unasked.
 
@@ -37,7 +37,7 @@ The script is plain STscript. The tracker is passed in as **scope variables** an
 | `ztracker_module_id` | Module id |
 | `ztracker_module_name` | Module name |
 | `ztracker_data` | The whole tracker as JSON text |
-| `data.<path>` | Every leaf field, for example `data.imagePrompt`, `data.permanent.name` |
+| `data.<path>` | Every leaf field, for example `data.imagePrompt`, `data.subject` |
 | `data.<path>` (array) | An array field as JSON text; its items are also `data.<path>.0`, `data.<path>.1`, ... |
 
 SillyTavern itself turns numeric-looking values back into numbers when you read them, so `007` arrives as `7`. The script's final pipe value is stored as the result.
@@ -47,10 +47,10 @@ SillyTavern itself turns numeric-looking values back into numbers when you read 
 The template receives `scriptResult` next to `data`. It is always defined (an empty string when there is no result), so strict templates never fail on it:
 
 ```html
-{{#if scriptResult}}<img class="ztracker-script-image" src="{{scriptResult}}" alt="{{data.permanent.name}}">{{/if}}
+{{#if scriptResult}}<img class="ztracker-script-image" src="{{scriptResult}}" alt="{{data.subject}}">{{/if}}
 ```
 
-`scriptResult` only holds a **relative path or a same-origin URL**; anything else (another host, `javascript:`, `data:`) becomes empty. The Subject Appearance template places the image after the Subject row and before the collapsed `<details>`, so it stays visible while the details are closed.
+`scriptResult` only holds a **relative path or a same-origin URL**; anything else (another host, `javascript:`, `data:`) becomes empty. The Image Prompt (MOSS) template places the image after the Subject row and before the copyable prompt block.
 
 ## 5. Running it
 

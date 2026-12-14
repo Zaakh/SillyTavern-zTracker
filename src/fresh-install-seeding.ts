@@ -13,11 +13,11 @@ import { EXTENSION_KEY } from './extension-metadata.js';
 import { getThirdPartyExtensionBasePath } from './extension-install.js';
 import { ensureModuleSystemPromptPresetInstalled } from './system-prompt.js';
 
-// Fixed seed order: Plot Steer's chained include-list entry targets Plot Log by id, and chaining
-// eligibility requires the target Module's generation order to be strictly earlier (see
-// tracker-module-chaining.ts) - createImportedTrackerModule assigns order from array position, so
-// this order must be preserved.
-const STARTER_TEMPLATE_NAMES = ['scene-tracker', 'plot-log', 'plot-steer', 'subject-appearance'] as const;
+// Fixed seed order: Plot Steer's chained include-list entry targets Plot Log, and Image Prompt's targets
+// Character Appearance, both by id. Chaining eligibility requires the target Module's generation order to
+// be strictly earlier (see tracker-module-chaining.ts) - createImportedTrackerModule assigns order from
+// array position, so this order must be preserved.
+const STARTER_TEMPLATE_NAMES = ['scene-tracker', 'plot-log', 'plot-steer', 'character-appearance', 'image-prompt-moss'] as const;
 const ENABLED_BY_DEFAULT_TEMPLATE = 'scene-tracker';
 
 type SillyTavernContextLike = {
