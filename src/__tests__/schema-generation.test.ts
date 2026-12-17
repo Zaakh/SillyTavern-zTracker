@@ -6,6 +6,8 @@
 // cheat sheet, reply extraction, the lint-driven repair loop with a scripted fake request, and
 // the all-or-nothing prompts generator.
 import { jest } from '@jest/globals';
+import { readFileSync } from 'node:fs';
+import { join as joinPath } from 'node:path';
 import { PromptEngineeringMode } from '../config.js';
 import { getStarterGenerationExamples } from '../generation-examples.js';
 import {
@@ -17,7 +19,8 @@ import {
   extractSchemaFromReply,
   generatePromptsFromBrief,
   generateSchemaFromBrief,
-  getGeneratedPresetName,
+  getGeneratedPromptName,
+  applyGeneratedPromptsToSettings,
   type GenerationRequest,
 } from '../schema-generation.js';
 import { PROMPT_SCHEMA_KEYWORD_ALLOWLIST } from '../schema-to-example.js';
@@ -281,13 +284,49 @@ describe('generatePromptsFromBrief', () => {
   });
 });
 
-describe('getGeneratedPresetName', () => {
-  test('is id-derived: same display name, different ids -> distinct names; never a starter name', () => {
-    expect(getGeneratedPresetName('weather')).not.toBe(getGeneratedPresetName('weather-2'));
-    for (const starter of ['SceneTracker', 'PlotLog', 'PlotSteer']) {
-      expect(getGeneratedPresetName('scene-tracker')).not.toMatch(new RegExp(`^zTracker-${starter}-\\d`));
-    }
-    expect(getGeneratedPresetName('x')).toBe('zTracker-x-generated');
+describe('getGeneratedPromptName', () => {
+  test('is the Module name plus a generated marker (the library suffixes it when taken)', () => {
+    expect(getGeneratedPromptName('Weather')).toBe('Weather (generated)');
+  });
+});
+
+describe('applyGeneratedPromptsToSettings', () => {
+  const makeSettings = (): any => ({
+    modules: [
+      { id: 'a', name: 'Weather', systemPrompt: { mode: 'library', promptKey: 'shared', savedName: '', content: '' }, prompts: { prompt: 'old base' } },
+      { id: 'b', name: 'Other', systemPrompt: { mode: 'library', promptKey: 'shared', savedName: '', content: '' }, prompts: { prompt: 'b base' } },
+    ],
+    systemPrompts: { shared: { name: 'Shared', content: 'shared text' } },
+  });
+
+  test('creates a new entry, selects it with the base prompt, and leaves a shared previous entry untouched', () => {
+    const settings = makeSettings();
+
+    applyGeneratedPromptsToSettings(settings, 'a', { systemPrompt: 'new system', prompt: 'new base' });
+
+    expect(settings.systemPrompts.shared).toEqual({ name: 'Shared', content: 'shared text' });
+    expect(settings.systemPrompts['weather-generated']).toEqual({ name: 'Weather (generated)', content: 'new system' });
+    expect(settings.modules[0].systemPrompt).toEqual({ mode: 'library', promptKey: 'weather-generated', savedName: '', content: '' });
+    expect(settings.modules[0].prompts.prompt).toBe('new base');
+    expect(settings.modules[1].systemPrompt.promptKey).toBe('shared');
+    expect(settings.modules[1].prompts.prompt).toBe('b base');
+  });
+
+  test('identical generated text still creates another new entry', () => {
+    const settings = makeSettings();
+
+    applyGeneratedPromptsToSettings(settings, 'a', { systemPrompt: 'same', prompt: 'p' });
+    applyGeneratedPromptsToSettings(settings, 'a', { systemPrompt: 'same', prompt: 'p' });
+
+    expect(Object.keys(settings.systemPrompts)).toEqual(['shared', 'weather-generated', 'weather-generated-2']);
+    expect(settings.systemPrompts['weather-generated-2'].name).toBe('Weather (generated) (2)');
+  });
+
+  test('a removed Module throws before anything changes', () => {
+    const settings = makeSettings();
+
+    expect(() => applyGeneratedPromptsToSettings(settings, 'gone', { systemPrompt: 's', prompt: 'p' })).toThrow(/removed/);
+    expect(Object.keys(settings.systemPrompts)).toEqual(['shared']);
   });
 });
 
@@ -300,5 +339,14 @@ describe('starter examples', () => {
       expect(example.systemPrompt.length).toBeGreaterThan(0);
     }
     expect(examples.some((example) => example.prompt.length > 0)).toBe(true);
+  });
+
+  test('the few-shot system prompts are the embedded library text of each shipped template', () => {
+    const shipped = ['scene-tracker', 'plot-log', 'plot-steer'].map((name) => {
+      const template = JSON.parse(readFileSync(joinPath(process.cwd(), 'templates', 'modules', `${name}.json`), 'utf8'));
+      return template.module.systemPromptDefinition.content as string;
+    });
+
+    expect(examples.map((example) => example.systemPrompt)).toEqual(shipped);
   });
 });

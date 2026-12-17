@@ -142,6 +142,10 @@ jest.unstable_mockModule('sillytavern-utils-lib/components/react', () => ({
   PresetItem: class PresetItemMock {},
 }));
 
+jest.unstable_mockModule('sillytavern-utils-lib/config', () => ({
+  st_echo: jest.fn(async () => undefined),
+}));
+
 jest.unstable_mockModule('../components/settings/preset-state.js', () => ({
   reconcilePresetItems: reconcilePresetItemsMock,
   resolvePresetSelection: resolvePresetSelectionMock,
@@ -247,52 +251,6 @@ describe('settings sections', () => {
     });
 
     expect((document.querySelector('.inline-drawer-content') as HTMLDivElement | null)?.style.display).toBe('block');
-  });
-
-  test('updates the saved system prompt selection and refreshes the prompt state on demand', () => {
-    const settings = { trackerSystemPromptMode: 'saved', trackerSystemPromptSavedName: 'Prompt A' } as any;
-    const refreshSystemPromptState = jest.fn();
-    const updateAndRefresh = (updater: (current: any) => void) => updater(settings);
-
-    ({ root } = renderElement(
-      React.createElement(SystemPromptSettingsSection, {
-        settings,
-        updateAndRefresh,
-        systemPromptItems: [
-          { value: 'Prompt A', label: 'Prompt A' },
-          { value: 'Prompt B', label: 'Prompt B' },
-        ],
-        refreshSystemPromptState,
-        showMissingSavedSystemPromptWarning: false,
-        showSharedSystemPromptWarning: false,
-        showRecreateSystemPromptAction: false,
-        recreateModuleSystemPromptPreset: () => undefined,
-        isRecreatingSystemPrompt: false,
-      }),
-    ));
-
-    const selects = Array.from(document.querySelectorAll('select')) as HTMLSelectElement[];
-    const savedPromptSelect = selects[1];
-    if (!(savedPromptSelect instanceof HTMLSelectElement)) {
-      throw new Error('Saved prompt select not found');
-    }
-
-    act(() => {
-      setSelectValue(savedPromptSelect, 'Prompt B');
-    });
-
-    expect(settings.trackerSystemPromptSavedName).toBe('Prompt B');
-
-    const refreshButton = document.querySelector('button[title="Refresh the saved prompt list and current global prompt warning"]');
-    if (!(refreshButton instanceof HTMLButtonElement)) {
-      throw new Error('Refresh prompt button not found');
-    }
-
-    act(() => {
-      refreshButton.click();
-    });
-
-    expect(refreshSystemPromptState).toHaveBeenCalledTimes(1);
   });
 
   test('updates the world-info mode from the settings surface', () => {

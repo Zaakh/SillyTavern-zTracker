@@ -93,7 +93,7 @@ describe('getEligibleChainableModules', () => {
 
 describe('applyTrackerModuleIncludeList', () => {
   function buildSettings(modules: TrackerModule[]): ExtensionSettings {
-    return { version: '0', formatVersion: 'test', modules, debugLogging: false, transformPresets: createDefaultEmbedSnapshotTransformPresets() };
+    return { version: '0', formatVersion: 'test', modules, debugLogging: false, transformPresets: createDefaultEmbedSnapshotTransformPresets(), systemPrompts: {} };
   }
 
   test('reads a chained module snapshot from full chat history, independent of the prompt window', () => {

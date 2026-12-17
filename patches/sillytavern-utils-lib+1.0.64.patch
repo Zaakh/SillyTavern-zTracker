@@ -1,0 +1,26 @@
+diff --git a/node_modules/sillytavern-utils-lib/dist/prompt-builder.js b/node_modules/sillytavern-utils-lib/dist/prompt-builder.js
+index cb9c444..b3a55df 100644
+--- a/node_modules/sillytavern-utils-lib/dist/prompt-builder.js
++++ b/node_modules/sillytavern-utils-lib/dist/prompt-builder.js
+@@ -63,6 +63,7 @@ async function ce(l, {
+   instructName: m,
+   contextName: D,
+   syspromptName: E,
++  systemPromptContent: zSystemPromptContent,
+   maxContext: u,
+   includeNames: c,
+   ignoreCharacterFields: h,
+@@ -160,9 +161,10 @@ ${t.extra.title}`), {
+   if (l === "textgenerationwebui") {
+     const t = [...P];
+     P && (P = $t(P, b, T));
+-    const e = (it = n.getPresetManager("sysprompt")) == null ? void 0 : it.getCompletionPresetByName(E);
+-    e && (_ = n.powerUserSettings.prefer_character_prompt && _ ? _ : q(e.content, b, T), _ = K ? jt(
+-      n.substituteParams(_, b, T, e.content),
++    const e = zSystemPromptContent == null ? (it = n.getPresetManager("sysprompt")) == null ? void 0 : it.getCompletionPresetByName(E) : void 0;
++    const zContent = zSystemPromptContent != null ? zSystemPromptContent : e == null ? void 0 : e.content;
++    zContent != null && (_ = zSystemPromptContent == null && n.powerUserSettings.prefer_character_prompt && _ ? _ : q(zContent, b, T), _ = K ? jt(
++      n.substituteParams(_, b, T, zContent),
+       S
+     ) : _);
+     const p = {

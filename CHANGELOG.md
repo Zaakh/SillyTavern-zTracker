@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.30.0] - 2026-12-17
+
+### Added
+
+- **System prompt library**: Module system prompts now live in zTracker's own library instead of SillyTavern's system prompt list. The new **System Prompt Source → From zTracker library** option offers a selector (create / rename / delete) and an editor for the selected entry. Several Modules can share one entry; the editor shows which other Modules use it, and deleting an entry that another Module uses is refused. Module export embeds the selected entry, and import merges it into your library.
+
+### Changed
+
+- **Migration**: on upgrade, every Module that used "From specific saved system prompt" gets a library entry holding the text of the SillyTavern preset it referenced (else its stored text). A one-time warning lists Modules for which no text could be recovered. SillyTavern is never modified.
+- The old `zTracker-*` system prompt presets in SillyTavern are no longer used and can be deleted by hand.
+- Library text now wins over a character card's own system prompt in text-completion generation, matching chat completion.
+- Modules that referenced a general (non-zTracker) SillyTavern system prompt now hold a copy of it and no longer follow edits made in SillyTavern.
+- A duplicated Module shares its prompt entry with the original.
+- **Generate prompts → Apply** always adds a new `<Module name> (generated)` library entry instead of saving a SillyTavern preset.
+- `sillytavern-utils-lib` is pinned to 1.0.64 and carries a small `patch-package` patch (`systemPromptContent`) until upstream releases it.
+
+### Removed
+
+- The "Recreate prompt" action, the saved-prompt refresh button and the shared-global-prompt warning.
+
 ## [2.29.0] - 2026-12-14
 
 ### Added

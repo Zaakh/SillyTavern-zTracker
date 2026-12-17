@@ -5,6 +5,7 @@
  * CLAUDE.md) so this branch-selection logic itself is unit-testable.
  */
 import type { ExtensionSettingsManager } from 'sillytavern-utils-lib';
+import { st_echo } from 'sillytavern-utils-lib/config';
 import {
   ExtensionSettings,
   migrateCorruptedSchemaPresetRequiredMetadata,
@@ -13,6 +14,7 @@ import {
   migrateLegacyPromptTemplates,
   migrateLegacySettingsToModules,
   migratePromptOverrides,
+  migrateSystemPromptsToLibrary,
   migrateTrackerModuleAutoSettings,
   migrateTrackerModuleIncludeLists,
   migrateTransformPresetsToGlobal,
@@ -20,6 +22,7 @@ import {
   migrateTrackerModuleWorldInfoAllowlists,
 } from './config.js';
 import { seedStarterTrackerModules } from './fresh-install-seeding.js';
+import { readSystemPromptPresetRaw } from './system-prompt.js';
 
 /**
  * Runs once per extension load, before any settings-dependent UI renders. `isFreshInstall`
@@ -36,6 +39,10 @@ export async function initializeStartupSettings(options: {
   isFreshInstall: boolean;
   settingsManager: Pick<ExtensionSettingsManager<ExtensionSettings>, 'getSettings' | 'saveSettings'>;
   importMetaUrl: string;
+  /** Reads a SillyTavern system prompt preset's text for the library migration; defaults to the host preset manager. */
+  readHostPreset?: (name: string) => string | undefined | null;
+  /** Shows the one warning toast; defaults to SillyTavern's echo. */
+  warn?: (message: string) => void;
 }): Promise<void> {
   if (options.isFreshInstall) {
     try {
@@ -65,7 +72,15 @@ export async function initializeStartupSettings(options: {
     migratePromptOverrides(settings),
   ].some(Boolean);
 
-  if (didMigrateLegacySettings) {
+  // Runs on every startup (no global gate): defaults are merged before this, so only a Module
+  // leaving the legacy `saved` mode marks it done. Never writes to SillyTavern.
+  const library = migrateSystemPromptsToLibrary(settings, options.readHostPreset ?? ((name) => readSystemPromptPresetRaw(name)));
+  if (library.emptyModules.length > 0) {
+    const message = `zTracker could not recover the system prompt text for: ${library.emptyModules.join(', ')}. Open each Module's System Prompt Source in zTracker settings and enter one.`;
+    (options.warn ?? ((text) => void st_echo('warning', text)))(message);
+  }
+
+  if (didMigrateLegacySettings || library.changed) {
     options.settingsManager.saveSettings();
   }
 }

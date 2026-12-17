@@ -124,7 +124,7 @@ describe('createTrackerActions prompt assembly', () => {
     globalThis.structuredClone = originalStructuredClone;
   });
 
-  test('injects the saved prompt without mutating prefer_character_prompt', async () => {
+  test('injects the library prompt without mutating prefer_character_prompt', async () => {
     const powerUserSettings = {
       prefer_character_prompt: true,
       sysprompt: { name: 'Neutral - Chat' },
@@ -135,7 +135,7 @@ describe('createTrackerActions prompt assembly', () => {
       getPresetManager: () => ({
         getSelectedPresetName: () => 'Active Preset',
         getCompletionPresetByName: (name?: string) =>
-          name === 'zTracker' ? { name: 'zTracker', content: 'Saved tracker system prompt' } : undefined,
+          name === 'zTracker' ? { name: 'zTracker', content: 'HOST PRESET - must never reach a tracker request' } : undefined,
         getPresetList: () => ({ presets: [], preset_names: ['zTracker'] }),
       }),
     }));
@@ -625,7 +625,7 @@ describe('createTrackerActions prompt assembly', () => {
     );
   });
 
-  test('passes the saved tracker system prompt through buildPrompt for textgenerationwebui profiles', async () => {
+  test('passes the library system prompt text through buildPrompt as systemPromptContent for textgenerationwebui profiles', async () => {
     const context = makeContext({ includeSavedPromptPreset: true });
     installSillyTavernContext(context);
 
@@ -653,7 +653,9 @@ describe('createTrackerActions prompt assembly', () => {
     await actions.generateTracker(0);
 
     const buildPromptOptions = (buildPromptMock as AnyMock).mock.calls[0][1];
-    expect(buildPromptOptions).toHaveProperty('syspromptName', 'zTracker');
+    expect(buildPromptOptions).toHaveProperty('systemPromptContent', 'Saved tracker system prompt');
+    // Library mode names no host preset, not even the active global one.
+    expect(buildPromptOptions).not.toHaveProperty('syspromptName');
     expect(buildPromptOptions).toHaveProperty('includeNames', false);
 
     expect(generateRequest).not.toHaveBeenCalled();
@@ -663,6 +665,52 @@ describe('createTrackerActions prompt assembly', () => {
       { role: 'user', content: 'Prior chat message' },
       { role: 'system', content: 'Generate tracker JSON' },
     ]);
+  });
+
+  describe('library system prompt resolution', () => {
+    async function run(settingsOverrides: Record<string, unknown>, api = 'openai') {
+      installSillyTavernContext(makeContext({ includeSavedPromptPreset: true }));
+      buildPromptMock.mockResolvedValue(makeBuiltPromptResult());
+      const generateRequest = makeGenerateRequest();
+      const actions = createTrackerActions({
+        globalContext: {
+          chat: [{ original_avatar: 'avatar.png', extra: {} }],
+          saveChat: async () => undefined,
+          extensionSettings: { connectionManager: { profiles: [makeProfile({ api })] } },
+          CONNECT_API_MAP: { [api]: { selected: api } },
+        },
+        settingsManager: { getSettings: () => makeSettings(settingsOverrides) } as any,
+        generator: { generateRequest, abortRequest: jest.fn() } as any,
+        pendingRequests: new Map(),
+        renderTrackerWithDeps: renderTrackerWithDepsMock,
+        importMetaUrl: TEST_IMPORT_META_URL,
+      });
+      return { result: await actions.generateTracker(0), generateRequest };
+    }
+
+    test.each([
+      ['no entry selected', { trackerSystemPromptKey: '' }, /zTracker library/],
+      ['an unknown key', { trackerSystemPromptKey: 'gone' }, /zTracker library/],
+      ['an empty entry', { systemPrompts: { ztracker: { name: 'zTracker', content: '  ' } } }, /"zTracker" is empty/],
+    ])('%s fails before any prompt is built or request is sent', async (_label, overrides, message) => {
+      stEchoMock.mockClear();
+      const { result, generateRequest } = await run(overrides);
+
+      expect(result).toBe(false);
+      expect(buildPromptMock).not.toHaveBeenCalled();
+      expect(generateRequest).not.toHaveBeenCalled();
+      expect(stEchoMock).toHaveBeenCalledWith('error', expect.stringMatching(message));
+    });
+
+    test('the debug snapshot records the source and the library entry name', async () => {
+      (captureTrackerRequestDebugSnapshot as AnyMock).mockClear();
+      await run({});
+
+      expect(captureTrackerRequestDebugSnapshot).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ systemPromptSource: 'library', systemPromptEntryName: 'zTracker' }),
+      );
+    });
   });
 
   test('normalizes user chat turns to assistant for chat-completion tracker generation when configured', async () => {

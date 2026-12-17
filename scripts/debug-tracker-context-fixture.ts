@@ -186,7 +186,7 @@ export function installLiveLikeSillyTavernContext() {
             name === LIVE_BAR_SAVED_SYSTEM_PROMPT_NAME
               ? {
                   name: LIVE_BAR_SAVED_SYSTEM_PROMPT_NAME,
-                  content: LIVE_BAR_SAVED_SYSTEM_PROMPT_TEXT,
+                  content: 'HOST PRESET - must never reach a tracker request',
                 }
               : undefined,
           getPresetList: () => ({ presets: [], preset_names: [LIVE_BAR_SAVED_SYSTEM_PROMPT_NAME] }),
@@ -209,8 +209,9 @@ export function makeLiveLikeSettings(mode: PromptEngineeringMode) {
     // this fixture's mocked SillyTavern context has no active connection to resolve against.
     connectionSource: 'saved',
     profileId: LIVE_BAR_PROFILE_ID,
-    trackerSystemPromptMode: 'saved',
-    trackerSystemPromptSavedName: LIVE_BAR_SAVED_SYSTEM_PROMPT_NAME,
+    trackerSystemPromptMode: 'library',
+    trackerSystemPromptKey: 'scene-tracker',
+    systemPrompts: { 'scene-tracker': { name: LIVE_BAR_SAVED_SYSTEM_PROMPT_NAME, content: LIVE_BAR_SAVED_SYSTEM_PROMPT_TEXT } },
     maxResponseToken: 16000,
     autoMode: {},
     sequentialPartGeneration: false,

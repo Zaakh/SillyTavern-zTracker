@@ -29,7 +29,7 @@ export enum TrackerWorldInfoPolicyMode {
 
 export type TrackerConnectionSource = 'saved' | 'active';
 
-export type TrackerSystemPromptMode = 'profile' | 'saved' | 'selected';
+export type TrackerSystemPromptMode = 'profile' | 'selected' | 'library';
 
 export type TrackerGenerationConversationRoleMode = 'preserve' | 'all_assistant';
 
@@ -93,11 +93,20 @@ export interface TrackerModulePromptSettings {
   grammarEnforcementEnabled: boolean;
 }
 
+/** One entry of the global system prompt library; Modules select it by key and may share it. */
+export interface SystemPromptEntry {
+  name: string;
+  content: string;
+}
+
 export interface TrackerModuleSystemPromptSettings {
   mode: TrackerSystemPromptMode;
-  savedName: string;
-  /** Optional tailored system-prompt text owned by this Module, auto-installed as a saved preset at creation time. Empty for Modules with no persisted content (hand-created or migrated from legacy settings). */
-  content: string;
+  /** Key into `ExtensionSettings.systemPrompts`; only meaningful in `library` mode, '' when nothing is selected. */
+  promptKey: string;
+  /** Inert since the library; kept '' for one release so an older zTracker can still read the Module. */
+  savedName: '';
+  /** Inert since the library; kept '' for one release so an older zTracker can still read the Module. */
+  content: '';
 }
 
 export interface TrackerModuleConnectionSettings {
@@ -180,6 +189,8 @@ export interface ExtensionSettings {
   modules: TrackerModule[];
   /** Snapshot transform presets shared by every Module; a Module stores only the selected key. */
   transformPresets: Record<string, EmbedSnapshotRegexTransformPreset>;
+  /** System prompt library shared by every Module; a Module stores only the selected key. */
+  systemPrompts: Record<string, SystemPromptEntry>;
   debugLogging: boolean;
   /** User-edited system prompts for LLM actions, keyed by generator id; absent key == shipped default. */
   promptOverrides?: Record<string, string>;
@@ -190,7 +201,7 @@ export interface TrackerModuleSettings extends ExtensionSettings {
   connectionSource: TrackerConnectionSource;
   profileId: string;
   trackerSystemPromptMode: TrackerSystemPromptMode;
-  trackerSystemPromptSavedName: string;
+  trackerSystemPromptKey: string;
   maxResponseToken: number;
   /** Standalone auto-mode on/off flag, independent of `autoModeDirection`. Mirrors `module.auto.enabled`. */
   autoModeEnabled: boolean;
@@ -779,6 +790,7 @@ export function createDefaultTrackerModule(options: Partial<Pick<TrackerModule, 
     },
     systemPrompt: {
       mode: 'profile',
+      promptKey: '',
       savedName: '',
       content: '',
     },
@@ -849,7 +861,15 @@ export function createTrackerModuleFromLegacySettings(
   module.connection.source = settings.connectionSource ?? module.connection.source;
   module.connection.profileId = settings.profileId ?? module.connection.profileId;
   module.systemPrompt.mode = settings.trackerSystemPromptMode ?? module.systemPrompt.mode;
-  module.systemPrompt.savedName = settings.trackerSystemPromptSavedName ?? module.systemPrompt.savedName;
+  module.systemPrompt.promptKey = settings.trackerSystemPromptKey ?? module.systemPrompt.promptKey;
+  // A pre-Module 'saved' selection keeps its preset name, so migrateSystemPromptsToLibrary (which
+  // runs after this upgrade) can copy the host preset text into the library.
+  if ((settings.trackerSystemPromptMode as string | undefined) === 'saved') {
+    const legacy = settings as Record<string, unknown>;
+    Object.assign(module.systemPrompt, {
+      savedName: typeof legacy.trackerSystemPromptSavedName === 'string' ? legacy.trackerSystemPromptSavedName : '',
+    });
+  }
   module.generation.maxResponseToken = settings.maxResponseToken ?? module.generation.maxResponseToken;
   module.generation.mode = settings.sequentialPartGeneration ? 'sequential-parts' : 'full';
   module.generation.skipFirstXMessages = settings.skipFirstXMessages ?? module.generation.skipFirstXMessages;
@@ -919,7 +939,7 @@ export function getSettingsForTrackerModule(settings: ExtensionSettings, moduleI
     connectionSource: module.connection.source,
     profileId: module.connection.profileId,
     trackerSystemPromptMode: module.systemPrompt.mode,
-    trackerSystemPromptSavedName: module.systemPrompt.savedName,
+    trackerSystemPromptKey: module.systemPrompt.promptKey ?? '',
     maxResponseToken: module.generation.maxResponseToken,
     autoModeEnabled: module.auto.enabled,
     autoModeDirection: module.auto.direction,
@@ -965,7 +985,7 @@ export function applySettingsToTrackerModule(module: TrackerModule, settings: Tr
   module.connection.source = settings.connectionSource;
   module.connection.profileId = settings.profileId;
   module.systemPrompt.mode = settings.trackerSystemPromptMode;
-  module.systemPrompt.savedName = settings.trackerSystemPromptSavedName;
+  module.systemPrompt.promptKey = settings.trackerSystemPromptKey;
   module.generation.maxResponseToken = settings.maxResponseToken;
   module.auto.enabled = settings.autoModeEnabled;
   module.auto.direction = settings.autoModeDirection;
@@ -1159,29 +1179,108 @@ type LegacyInjection = TrackerModuleInjectionSettings & {
   transformPresets?: Record<string, EmbedSnapshotRegexTransformPreset>;
 };
 
-/** Key-order-independent JSON, so two presets with the same fields compare equal. */
-export function canonicalPresetJson(preset: EmbedSnapshotRegexTransformPreset): string {
+/** Key-order-independent JSON, so two library values with the same fields compare equal. */
+export function canonicalPresetJson(preset: object): string {
   return JSON.stringify(preset, Object.keys(preset).sort());
 }
 
+/** Lower-case slug of a library entry name, used as its key. */
+export function slugifyLibraryKey(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'prompt';
+}
+
 /**
- * Merges one preset into the global list and returns the key it now lives under: the same key when
- * identical there, any other key holding an identical preset, a new `<key>-N` when the key is taken
- * by different content, or `key` itself when free. Shared by the startup migration and Module import.
+ * Merges one entry into a keyed library and returns the key it now lives under. Reuses an entry
+ * whose whole value (name + fields) is identical - never for an `isEmpty` entry, so empty ones stay
+ * separate. Otherwise inserts under `baseKey` (default: slug of the name), suffixing the key
+ * (`-2`, ...) and, with `suffixNames`, the name (` (2)`, ...) until neither is taken.
+ * Shared by the transform preset and system prompt libraries (migration, import, seeding).
  */
+export function mergeIntoLibrary<T extends { name: string }>(
+  library: Record<string, T>,
+  entry: T,
+  options: { baseKey?: string; suffixNames?: boolean; isEmpty?: (entry: T) => boolean } = {},
+): string {
+  const baseKey = options.baseKey ?? slugifyLibraryKey(entry.name);
+  if (!options.isEmpty?.(entry)) {
+    const wanted = canonicalPresetJson(entry);
+    if (library[baseKey] && canonicalPresetJson(library[baseKey]) === wanted) return baseKey;
+    const identicalKey = Object.keys(library).find((existing) => canonicalPresetJson(library[existing]) === wanted);
+    if (identicalKey) return identicalKey;
+  }
+  const nameTaken = (name: string) => options.suffixNames && Object.values(library).some((other) => other.name === name);
+  let key = baseKey;
+  let name = entry.name;
+  for (let suffix = 2; library[key] || nameTaken(name); suffix += 1) {
+    key = `${baseKey}-${suffix}`;
+    if (options.suffixNames) name = `${entry.name} (${suffix})`;
+  }
+  library[key] = { ...cloneSettingsValue(entry), name };
+  return key;
+}
+
+/** Merges one transform preset into the global list; see `mergeIntoLibrary`. */
 export function mergeTransformPresets(
   global: Record<string, EmbedSnapshotRegexTransformPreset>,
   key: string,
   preset: EmbedSnapshotRegexTransformPreset,
 ): string {
-  const wanted = canonicalPresetJson(preset);
-  if (global[key] && canonicalPresetJson(global[key]) === wanted) return key;
-  const identicalKey = Object.keys(global).find((existing) => canonicalPresetJson(global[existing]) === wanted);
-  if (identicalKey) return identicalKey;
-  let target = key;
-  for (let suffix = 2; global[target]; suffix += 1) target = `${key}-${suffix}`;
-  global[target] = cloneSettingsValue(preset);
-  return target;
+  return mergeIntoLibrary(global, preset, { baseKey: key });
+}
+
+/** An entry with no usable text is never deduplicated. */
+export const isEmptySystemPromptEntry = (entry: SystemPromptEntry): boolean => !entry.content.trim();
+
+/** Merges one system prompt into the library; reuses only a whole-value match with text. */
+export function mergeSystemPrompt(library: Record<string, SystemPromptEntry>, entry: SystemPromptEntry): string {
+  return mergeIntoLibrary(library, entry, { suffixNames: true, isEmpty: isEmptySystemPromptEntry });
+}
+
+/** Always inserts a new entry (never reused or deduplicated), suffixing key and name when taken. */
+export function insertSystemPromptEntry(library: Record<string, SystemPromptEntry>, entry: SystemPromptEntry): string {
+  return mergeIntoLibrary(library, entry, { suffixNames: true, isEmpty: () => true });
+}
+
+/**
+ * Converts every Module still in the legacy `saved` mode (a SillyTavern preset name) into a library
+ * entry, enabled or not. Text comes from the host preset as read (untrimmed), else the Module's old
+ * stored `content`, else empty. No global gate: the default merge adds `systemPrompts` before this
+ * runs, so a Module that is no longer `saved` is the only "done" marker. Never writes to the host.
+ * Returns the names of Modules left with an empty prompt.
+ */
+export function migrateSystemPromptsToLibrary(
+  settings: ExtensionSettings,
+  /** Returns the preset text, `undefined` when it does not exist, or `null` while the host preset manager is not ready. */
+  readHostPreset: (name: string) => string | undefined | null,
+): { changed: boolean; emptyModules: string[] } {
+  settings.systemPrompts ??= {};
+  let changed = false;
+  const emptyModules: string[] = [];
+  for (const module of settings.modules ?? []) {
+    const sp = module.systemPrompt as { mode: string; savedName?: unknown; content?: unknown; promptKey?: unknown } | undefined;
+    if (!sp) continue;
+    if (sp.mode !== 'saved') {
+      // Other modes keep their mode; the inert fields are cleared so exports never carry old text.
+      if (typeof sp.promptKey !== 'string' || sp.savedName !== '' || sp.content !== '') {
+        sp.promptKey = typeof sp.promptKey === 'string' ? sp.promptKey : '';
+        sp.savedName = '';
+        sp.content = '';
+        changed = true;
+      }
+      continue;
+    }
+    const savedName = typeof sp.savedName === 'string' ? sp.savedName.trim() : '';
+    const storedContent = typeof sp.content === 'string' ? sp.content : '';
+    const hostText = savedName ? readHostPreset(savedName) : undefined;
+    // Preset manager not ready: stay `saved` and retry on the next startup instead of converting for good with stale text.
+    if (hostText === null) continue;
+    const content = hostText?.trim() ? hostText : storedContent.trim() ? storedContent : '';
+    const key = mergeSystemPrompt(settings.systemPrompts, { name: savedName || module.name, content });
+    module.systemPrompt = { mode: 'library', promptKey: key, savedName: '', content: '' };
+    if (!content.trim()) emptyModules.push(module.name);
+    changed = true;
+  }
+  return { changed, emptyModules };
 }
 
 /** Adds each built-in preset whose key is missing; never overwrites an existing (possibly edited) key. */
@@ -1245,6 +1344,7 @@ export const defaultSettings: ExtensionSettings = {
   formatVersion: FORMAT_VERSION,
   modules: [],
   transformPresets: createDefaultEmbedSnapshotTransformPresets(),
+  systemPrompts: {},
   debugLogging: false,
   promptOverrides: {},
 };

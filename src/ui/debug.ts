@@ -25,6 +25,9 @@ export type TrackerRequestDebugSnapshot = {
   instructName?: string;
   contextName?: string;
   syspromptName?: string;
+  /** Module's System Prompt Source (profile / selected / library) and, for library, the entry name. */
+  systemPromptSource?: string;
+  systemPromptEntryName?: string;
   /** Where the effective settings came from and which profile fields fell back to live values. */
   settingsSource?: 'profile' | 'live';
   fallbackFields?: string[];
@@ -52,6 +55,8 @@ const CONNECTION_DEBUG_FIELD_KEYS = [
   'instructName',
   'contextName',
   'syspromptName',
+  'systemPromptSource',
+  'systemPromptEntryName',
 ] as const;
 
 type ConnectionDebugFieldKey = (typeof CONNECTION_DEBUG_FIELD_KEYS)[number];
@@ -129,6 +134,8 @@ export function captureTrackerRequestDebugSnapshot(
     instructName?: string;
     contextName?: string;
     syspromptName?: string;
+    systemPromptSource?: string;
+    systemPromptEntryName?: string;
     settingsSource?: 'profile' | 'live';
     fallbackFields?: string[];
     instructEnabled?: boolean;

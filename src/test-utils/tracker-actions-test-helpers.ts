@@ -329,8 +329,9 @@ export function makeSettings(overrides: Record<string, unknown> = {}) {
   return {
     connectionSource: 'saved',
     profileId: 'profile-1',
-    trackerSystemPromptMode: 'saved',
-    trackerSystemPromptSavedName: 'zTracker',
+    trackerSystemPromptMode: 'library',
+    trackerSystemPromptKey: 'ztracker',
+    systemPrompts: { ztracker: { name: 'zTracker', content: 'Saved tracker system prompt' } },
     maxResponseToken: 512,
     promptEngineeringMode: PromptEngineeringMode.NATIVE,
     prompt: 'Generate tracker JSON',
@@ -397,7 +398,7 @@ export function makeContext(options: {
 } = {}) {
   const savedPromptPreset = {
     getCompletionPresetByName: (name?: string) =>
-      name === 'zTracker' ? { name: 'zTracker', content: 'Saved tracker system prompt' } : undefined,
+      name === 'zTracker' ? { name: 'zTracker', content: 'HOST PRESET - must never reach a tracker request' } : undefined,
     getPresetList: () => ({ presets: [], preset_names: ['zTracker'] }),
   };
 

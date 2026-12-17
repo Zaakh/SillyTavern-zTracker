@@ -1,4 +1,4 @@
-import type { TrackerModule, TrackerModuleSettings } from './config.js';
+import type { TrackerModuleSettings } from './config.js';
 
 type SystemPromptPreset = {
   name: string;
@@ -12,11 +12,6 @@ type SystemPromptPresetManager = {
     preset_names: Record<string, number> | string[];
   };
   getAllPresets?: () => string[];
-  savePreset?: (name: string, settings: SystemPromptPreset, options?: { skipUpdate?: boolean }) => Promise<unknown>;
-  /** Host selection mechanism: option value for a preset name, select it, and read the selected name. */
-  findPreset?: (name: string) => unknown;
-  selectPreset?: (value: unknown) => void;
-  getSelectedPresetName?: () => string;
 };
 
 type SillyTavernContextLike = {
@@ -25,7 +20,6 @@ type SillyTavernContextLike = {
     prefer_character_prompt?: boolean;
     sysprompt?: {
       name?: string;
-      enabled?: boolean;
     } | null;
   };
 };
@@ -54,23 +48,26 @@ export function listSystemPromptPresetNames(context: SillyTavernContextLike = Si
   return [...new Set(Object.keys(presetNames ?? {}))];
 }
 
-export function hasSystemPromptPreset(name: string, context: SillyTavernContextLike = SillyTavern.getContext()): boolean {
-  const trimmedName = name.trim();
-  if (!trimmedName) return false;
+let warnedPresetManagerUnavailable = false;
 
-  const manager = getSystemPromptPresetManager(context);
-  return !!manager?.getCompletionPresetByName(trimmedName);
-}
-
-export function getSystemPromptPresetContent(
+/**
+ * Reads a SillyTavern system prompt preset's text exactly as stored (untrimmed), for the one-time
+ * migration into the zTracker library. Returns `null` (and warns once) while the preset manager is not
+ * ready, `undefined` when that preset does not exist.
+ */
+export function readSystemPromptPresetRaw(
   name: string,
   context: SillyTavernContextLike = SillyTavern.getContext(),
-): string | undefined {
-  const trimmedName = name.trim();
-  if (!trimmedName) return undefined;
-
-  const content = getSystemPromptPresetManager(context)?.getCompletionPresetByName(trimmedName)?.content?.trim();
-  return content || undefined;
+): string | undefined | null {
+  const manager = getSystemPromptPresetManager(context);
+  if (!manager || listSystemPromptPresetNames(context).length === 0) {
+    if (!warnedPresetManagerUnavailable) {
+      warnedPresetManagerUnavailable = true;
+      console.warn('zTracker: SillyTavern system prompt presets are not available yet.');
+    }
+    return null;
+  }
+  return manager.getCompletionPresetByName(name.trim())?.content;
 }
 
 export function getCurrentGlobalSystemPromptName(
@@ -80,106 +77,13 @@ export function getCurrentGlobalSystemPromptName(
   return currentName || undefined;
 }
 
-export function shouldWarnAboutSharedSystemPromptSelection(
-  settings: Pick<TrackerModuleSettings, 'trackerSystemPromptMode' | 'trackerSystemPromptSavedName'>,
-  context: SillyTavernContextLike = SillyTavern.getContext(),
-): boolean {
-  if (settings.trackerSystemPromptMode !== 'saved') return false;
-
-  const trackerPromptName = settings.trackerSystemPromptSavedName.trim();
-  const globalPromptName = getCurrentGlobalSystemPromptName(context);
-  if (!trackerPromptName || !globalPromptName) return false;
-
-  return trackerPromptName.toLowerCase() === globalPromptName.toLowerCase();
-}
-
-/**
- * Installs a Module's own referenced system-prompt preset from its persisted `content`, if that
- * Module has content and the preset doesn't already exist. Intended for creation-time calls only
- * (fresh-install seeding, or immediately after a manual Import) - see
- * `checkModuleSystemPromptPresetExists` for the later, non-creating check used elsewhere. Never
- * overwrites an existing preset of the same name; callers that need "recreate even if it once
- * existed" only call this when they know it's safe to do so (creation time, or an explicit
- * user-initiated recreate action).
- */
-export async function ensureModuleSystemPromptPresetInstalled(
-  module: Pick<TrackerModule, 'systemPrompt'>,
-  context: SillyTavernContextLike = SillyTavern.getContext(),
-): Promise<boolean> {
-  const content = module.systemPrompt.content?.trim();
-  if (!content) return false;
-
-  const trimmedName = module.systemPrompt.savedName.trim();
-  if (!trimmedName) return false;
-
-  const manager = getSystemPromptPresetManager(context);
-  if (!manager?.savePreset) return false;
-  if (manager.getCompletionPresetByName(trimmedName)) return false;
-
-  await manager.savePreset(trimmedName, { name: trimmedName, content });
-  return true;
-}
-
-/**
- * Saves a Module's system-prompt preset unconditionally (explicit user action only, e.g. "Generate
- * prompts") and leaves the user's global system-prompt selection as it was. The host's savePreset
- * selects the saved preset and force-enables system prompts (and with `skipUpdate` the preset stays
- * missing from the in-memory list until reload), so the previous selection and enabled state are
- * restored through the host's own select/checkbox afterwards (openspec: add-llm-schema-generation D10).
- */
-export async function overwriteModuleSystemPromptPreset(
-  module: Pick<TrackerModule, 'systemPrompt'>,
-  context: SillyTavernContextLike = SillyTavern.getContext(),
-): Promise<boolean> {
-  const content = module.systemPrompt.content?.trim();
-  const name = module.systemPrompt.savedName.trim();
-  const manager = getSystemPromptPresetManager(context);
-  if (!content || !name || !manager?.savePreset) return false;
-
-  const previousName = getCurrentGlobalSystemPromptName(context);
-  const wasEnabled = context.powerUserSettings?.sysprompt?.enabled;
-
-  await manager.savePreset(name, { name, content });
-
-  if (previousName && previousName !== name && manager.findPreset && manager.selectPreset) {
-    manager.selectPreset(manager.findPreset(previousName));
-  }
-  const sysprompt = context.powerUserSettings?.sysprompt;
-  if (sysprompt && wasEnabled !== undefined && sysprompt.enabled !== wasEnabled) {
-    const checkbox = document.getElementById('sysprompt_enabled') as HTMLInputElement | null;
-    if (checkbox) {
-      checkbox.checked = wasEnabled;
-      checkbox.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    sysprompt.enabled = wasEnabled;
-  }
-  return true;
-}
-
-/**
- * Reports whether a Module with persisted `content` has a missing referenced preset, without
- * creating it - used by the Settings warning/"recreate" UI so a later missing-preset check never
- * silently recreates (and potentially clobbers a user's SillyTavern-side customization).
- */
-export function checkModuleSystemPromptPresetExists(
-  module: Pick<TrackerModule, 'systemPrompt'>,
-  context: SillyTavernContextLike = SillyTavern.getContext(),
-): boolean {
-  const content = module.systemPrompt.content?.trim();
-  if (!content) return true;
-
-  return hasSystemPromptPreset(module.systemPrompt.savedName, context);
-}
-
 export function resolveTrackerSystemPromptName(
-  settings: Pick<TrackerModuleSettings, 'trackerSystemPromptMode' | 'trackerSystemPromptSavedName'>,
+  settings: Pick<TrackerModuleSettings, 'trackerSystemPromptMode'>,
   context: SillyTavernContextLike = SillyTavern.getContext(),
   profile?: { sysprompt?: string },
 ): string | undefined {
-  if (settings.trackerSystemPromptMode === 'saved') {
-    const savedName = settings.trackerSystemPromptSavedName.trim();
-    return savedName || undefined;
-  }
+  // The library mode has no SillyTavern preset; its text is passed directly (see resolveLibrarySystemPrompt).
+  if (settings.trackerSystemPromptMode === 'library') return undefined;
 
   // "From connection profile presets" selects only the profile's own system prompt; instruct,
   // context and sampler presets are resolved separately from the connection settings.
@@ -210,4 +114,23 @@ export function insertSystemPromptMessage<T extends { role: string; content: str
     { role: 'system', content: trimmedContent } as T,
     ...messages.slice(insertAt),
   ];
+}
+
+/**
+ * Resolves the Module's selected library entry. Returns undefined outside `library` mode; throws
+ * (pointing at zTracker settings) when nothing valid is selected, before any request is built.
+ */
+export function resolveLibrarySystemPrompt(
+  settings: Pick<TrackerModuleSettings, 'trackerSystemPromptMode' | 'trackerSystemPromptKey' | 'systemPrompts'>,
+): { key: string; name: string; content: string } | undefined {
+  if (settings.trackerSystemPromptMode !== 'library') return undefined;
+  const key = settings.trackerSystemPromptKey;
+  const entry = key ? settings.systemPrompts?.[key] : undefined;
+  if (!entry) {
+    throw new Error('Please select a system prompt from the zTracker library in zTracker settings.');
+  }
+  if (!entry.content.trim()) {
+    throw new Error(`System prompt "${entry.name}" is empty. Please edit it or select another one in zTracker settings.`);
+  }
+  return { key, name: entry.name, content: entry.content };
 }

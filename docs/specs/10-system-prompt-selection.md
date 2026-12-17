@@ -1,5 +1,7 @@
 # Spec: Configurable system prompt source for tracker generation
 
+> **Superseded** by the OpenSpec change `move-system-prompts-into-extension`: Module system prompts now live in zTracker's own library (`systemPrompts`, `trackerSystemPromptKey`) instead of SillyTavern presets (`trackerSystemPromptSavedName`). Kept as history.
+
 Status: Completed
 Last updated: 2026-03-17
 
