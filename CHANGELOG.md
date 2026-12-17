@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.30.0] - 2026-12-17
+
 ### Added
 
 - **System prompt library**: Module system prompts now live in zTracker's own library instead of SillyTavern's system prompt list. The new **System Prompt Source → From zTracker library** option offers a selector (create / rename / delete) and an editor for the selected entry. Several Modules can share one entry; the editor shows which other Modules use it, and deleting an entry that another Module uses is refused. Module export embeds the selected entry, and import merges it into your library.
