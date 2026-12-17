@@ -7,11 +7,13 @@
 import { AutoModeOptions } from 'sillytavern-utils-lib/types/translate';
 import {
   EmbedSnapshotRegexTransformPreset,
+  SystemPromptEntry,
   TrackerModule,
   canonicalPresetJson,
   createDefaultEmbedSnapshotTransformPresets,
   createDefaultTrackerModule,
   createTrackerModuleId,
+  mergeSystemPrompt,
   mergeTransformPresets,
   normalizeTrackerModuleIncludeList,
   normalizeWorldInfoAllowlist,
@@ -23,27 +25,73 @@ export type ImportedTrackerModule = Partial<Omit<TrackerModule, 'auto' | 'schema
     auto?: Partial<TrackerModule['auto']>;
     schema?: Partial<TrackerModule['schema']>;
     prompts?: Partial<TrackerModule['prompts']>;
-    systemPrompt?: Partial<TrackerModule['systemPrompt']>;
+    /** May carry the legacy `saved` shape (SillyTavern preset name plus optional text) from older exports. */
+    systemPrompt?: { mode?: string; promptKey?: string; savedName?: string; content?: string };
     connection?: Partial<TrackerModule['connection']>;
     generation?: Partial<TrackerModule['generation']>;
     injection?: Partial<TrackerModule['injection']>;
     /** Definition of the selected transform preset, embedded by export when it is not a pristine built-in. */
     transformPresetDefinition?: EmbedSnapshotRegexTransformPreset;
+    /** Name and text of the selected system prompt library entry, embedded by export for library Modules. */
+    systemPromptDefinition?: SystemPromptEntry;
   };
 
 
 /**
  * Returns the Module as exported: self-contained, so the selected transform preset's definition is
- * embedded unless it is a built-in still identical to the shipped one (the key alone is enough then).
+ * embedded unless it is a built-in still identical to the shipped one (the key alone is enough then),
+ * and a library system prompt is embedded by name and text (its local key means nothing elsewhere).
  */
 export function buildExportedTrackerModule(
   module: TrackerModule,
   globalPresets: Record<string, EmbedSnapshotRegexTransformPreset>,
+  systemPrompts: Record<string, SystemPromptEntry> = {},
 ): ImportedTrackerModule {
   const selected = globalPresets[module.injection.transformPreset];
   const shipped = createDefaultEmbedSnapshotTransformPresets()[module.injection.transformPreset];
   const needsDefinition = selected && !(shipped && canonicalPresetJson(shipped) === canonicalPresetJson(selected));
-  return needsDefinition ? { ...module, transformPresetDefinition: structuredClone(selected) } : module;
+  const entry = module.systemPrompt.mode === 'library' ? systemPrompts[module.systemPrompt.promptKey] : undefined;
+  return {
+    ...module,
+    systemPrompt: { ...module.systemPrompt, promptKey: '' },
+    ...(needsDefinition ? { transformPresetDefinition: structuredClone(selected) } : {}),
+    ...(entry ? { systemPromptDefinition: { name: entry.name, content: entry.content } } : {}),
+  };
+}
+
+/**
+ * Resolves an imported Module's system prompt into the library. Reads, in order: the embedded
+ * `systemPromptDefinition`; the legacy `saved` shape (its text, else the local host preset by name);
+ * otherwise nothing, leaving the key empty. A foreign `promptKey` is never trusted, and the inert
+ * `savedName`/`content` fields never reach the stored Module.
+ */
+function importSystemPrompt(
+  imported: ImportedTrackerModule,
+  library: Record<string, SystemPromptEntry>,
+  readHostPreset: (name: string) => string | undefined | null,
+  fallbackMode: TrackerModule['systemPrompt']['mode'],
+): TrackerModule['systemPrompt'] {
+  const stored = imported.systemPrompt ?? {};
+  const definition = imported.systemPromptDefinition;
+  let entry: SystemPromptEntry | undefined;
+  if (typeof definition?.name === 'string' && typeof definition.content === 'string' && definition.content.trim()) {
+    entry = { name: definition.name, content: definition.content };
+  } else if (stored.mode === 'saved') {
+    const savedName = (stored.savedName ?? '').trim();
+    const text = stored.content?.trim() ? stored.content : savedName ? readHostPreset(savedName) : undefined;
+    if (text?.trim()) entry = { name: savedName || imported.name, content: text };
+  }
+  // Only an explicit library/saved source (or an embedded definition) imports as library mode; a file
+  // without a system prompt block keeps the default source instead of one that cannot generate.
+  const mode = stored.mode === 'profile' || stored.mode === 'selected'
+    ? stored.mode
+    : stored.mode === 'library' || stored.mode === 'saved' || entry ? 'library' : fallbackMode;
+  return {
+    mode,
+    promptKey: mode === 'library' && entry ? mergeSystemPrompt(library, entry) : '',
+    savedName: '',
+    content: '',
+  };
 }
 
 /**
@@ -102,6 +150,8 @@ export function createImportedTrackerModule(
   importedModule: ImportedTrackerModule,
   modules: TrackerModule[],
   globalPresets: Record<string, EmbedSnapshotRegexTransformPreset> = {},
+  systemPrompts: Record<string, SystemPromptEntry> = {},
+  readHostPreset: (name: string) => string | undefined | null = () => undefined,
 ): TrackerModule {
   const id = createTrackerModuleId(modules, importedModule.id || importedModule.name);
   const base = createDefaultTrackerModule({ id, name: importedModule.name.trim(), order: modules.length });
@@ -110,7 +160,7 @@ export function createImportedTrackerModule(
   const worldInfoAllowlist = normalizeWorldInfoAllowlist(importedModule.generation as Record<string, unknown> | undefined);
   delete mergedGeneration.worldInfoAllowlistBookNames;
   delete mergedGeneration.worldInfoAllowlistEntryIds;
-  const { transformPresetDefinition, ...moduleFields } = importedModule;
+  const { transformPresetDefinition, systemPromptDefinition: _systemPromptDefinition, ...moduleFields } = importedModule;
   const injection = { ...base.injection, ...importedModule.injection } as TrackerModule['injection'] & {
     transformPresets?: Record<string, EmbedSnapshotRegexTransformPreset>;
   };
@@ -129,7 +179,7 @@ export function createImportedTrackerModule(
     auto: normalizeImportedTrackerModuleAuto(importedModule.auto, base.auto),
     schema: { ...base.schema, ...importedModule.schema },
     prompts: { ...base.prompts, ...importedModule.prompts },
-    systemPrompt: { ...base.systemPrompt, ...importedModule.systemPrompt },
+    systemPrompt: importSystemPrompt(importedModule, systemPrompts, readHostPreset, base.systemPrompt.mode),
     connection: { ...base.connection, ...importedModule.connection },
     generation: {
       ...(mergedGeneration as TrackerModule['generation']),

@@ -1,15 +1,12 @@
 import { jest } from '@jest/globals';
 import { AutoModeOptions } from 'sillytavern-utils-lib/types/translate';
 import {
-  checkModuleSystemPromptPresetExists,
-  ensureModuleSystemPromptPresetInstalled,
   getCurrentGlobalSystemPromptName,
-  getSystemPromptPresetContent,
-  hasSystemPromptPreset,
   insertSystemPromptMessage,
   listSystemPromptPresetNames,
+  readSystemPromptPresetRaw,
+  resolveLibrarySystemPrompt,
   resolveTrackerSystemPromptName,
-  shouldWarnAboutSharedSystemPromptSelection,
 } from '../system-prompt.js';
 import {
   LEGACY_PROMPT_TOON,
@@ -67,37 +64,30 @@ describe('system prompt helpers', () => {
     expect(names).toEqual(['Default', 'zTracker']);
   });
 
-  test('checks whether a saved preset exists', () => {
-    expect(
-      hasSystemPromptPreset('zTracker', {
-        getPresetManager: () => ({
-          getCompletionPresetByName: (name?: string) =>
-            name === 'zTracker' ? { name: 'zTracker', content: 'x' } : undefined,
-          getPresetList: () => ({ presets: [], preset_names: [] }),
-        }),
+  test('reads a host preset exactly as stored (untrimmed) for the migration', () => {
+    const context = {
+      getPresetManager: () => ({
+        getAllPresets: () => ['zTracker'],
+        getCompletionPresetByName: (name?: string) =>
+          name === 'zTracker' ? { name: 'zTracker', content: '  extracted prompt  \n' } : undefined,
+        getPresetList: () => ({ presets: [], preset_names: [] }),
       }),
-    ).toBe(true);
+    };
 
-    expect(
-      hasSystemPromptPreset('missing', {
-        getPresetManager: () => ({
-          getCompletionPresetByName: () => undefined,
-          getPresetList: () => ({ presets: [], preset_names: [] }),
-        }),
-      }),
-    ).toBe(false);
+    expect(readSystemPromptPresetRaw('zTracker', context)).toBe('  extracted prompt  \n');
+    expect(readSystemPromptPresetRaw('missing', context)).toBeUndefined();
   });
 
-  test('returns saved preset content when present', () => {
-    expect(
-      getSystemPromptPresetContent('zTracker', {
-        getPresetManager: () => ({
-          getCompletionPresetByName: (name?: string) =>
-            name === 'zTracker' ? { name: 'zTracker', content: '  extracted prompt  ' } : undefined,
-          getPresetList: () => ({ presets: [], preset_names: [] }),
-        }),
-      }),
-    ).toBe('extracted prompt');
+  test('warns once and returns null (not ready) when the preset manager lists no presets', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const context = {
+      getPresetManager: () => ({ getPresetList: () => ({ presets: [], preset_names: [] }), getCompletionPresetByName: () => undefined }),
+    };
+
+    expect(readSystemPromptPresetRaw('a', context)).toBeNull();
+    expect(readSystemPromptPresetRaw('b', context)).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 
   test('reads the current global system prompt name from power user settings', () => {
@@ -120,7 +110,6 @@ describe('system prompt helpers', () => {
       resolveTrackerSystemPromptName(
         {
           trackerSystemPromptMode: 'profile',
-          trackerSystemPromptSavedName: 'zTracker',
         },
         {
           getPresetManager: () => ({
@@ -141,86 +130,61 @@ describe('system prompt helpers', () => {
       getPresetManager: () => ({ getPresetList: () => ({ presets: [], preset_names: [] }) }),
       powerUserSettings: { sysprompt: { name: 'Active Prompt' } },
     };
-    const settings = { trackerSystemPromptMode: 'selected' as const, trackerSystemPromptSavedName: 'zTracker' };
+    const settings = { trackerSystemPromptMode: 'selected' as const };
 
     expect(resolveTrackerSystemPromptName(settings, context, { sysprompt: 'Profile Prompt' })).toBe('Profile Prompt');
     // A profile without a recorded system prompt falls back to the active one, even if it has a preset.
     expect(resolveTrackerSystemPromptName(settings, context, { sysprompt: '  ', preset: 'Profile Preset' } as any)).toBe('Active Prompt');
   });
 
-  test('resolves saved system prompt in saved mode', () => {
+  test('library mode names no host preset, not even the active global one', () => {
     expect(
       resolveTrackerSystemPromptName(
+        { trackerSystemPromptMode: 'library' },
         {
-          trackerSystemPromptMode: 'saved',
-          trackerSystemPromptSavedName: 'zTracker',
-        },
-        {
-          getPresetManager: () => ({
-            getPresetList: () => ({ presets: [], preset_names: [] }),
-          }),
-          powerUserSettings: {
-            sysprompt: {
-              name: 'Profile Prompt',
-            },
-          },
+          getPresetManager: () => ({ getPresetList: () => ({ presets: [], preset_names: [] }) }),
+          powerUserSettings: { sysprompt: { name: 'Active Prompt' } },
         },
       ),
-    ).toBe('zTracker');
+    ).toBeUndefined();
   });
 
-  test('warns when tracker saved prompt matches the active global system prompt', () => {
-    expect(
-      shouldWarnAboutSharedSystemPromptSelection(
-        {
-          trackerSystemPromptMode: 'saved',
-          trackerSystemPromptSavedName: 'zTracker',
-        },
-        {
-          getPresetManager: () => ({
-            getPresetList: () => ({ presets: [], preset_names: [] }),
-          }),
-          powerUserSettings: {
-            sysprompt: {
-              name: 'ZTRACKER',
-            },
-          },
-        },
-      ),
-    ).toBe(true);
+  describe('resolveLibrarySystemPrompt', () => {
+    const base = { trackerSystemPromptMode: 'library' as const, systemPrompts: { scene: { name: 'Scene', content: 'extract scene' } } };
 
-    expect(
-      shouldWarnAboutSharedSystemPromptSelection(
-        {
-          trackerSystemPromptMode: 'saved',
-          trackerSystemPromptSavedName: 'zTracker',
-        },
-        {
-          getPresetManager: () => ({
-            getPresetList: () => ({ presets: [], preset_names: [] }),
-          }),
-          powerUserSettings: {
-            sysprompt: {
-              name: 'Neutral - Chat',
-            },
-          },
-        },
-      ),
-    ).toBe(false);
+    test('returns the selected entry with its untouched text', () => {
+      expect(resolveLibrarySystemPrompt({ ...base, trackerSystemPromptKey: 'scene' })).toEqual({
+        key: 'scene',
+        name: 'Scene',
+        content: 'extract scene',
+      });
+    });
+
+    test('is a no-op outside library mode', () => {
+      expect(resolveLibrarySystemPrompt({ ...base, trackerSystemPromptMode: 'profile', trackerSystemPromptKey: '' })).toBeUndefined();
+    });
+
+    test('throws pointing at zTracker settings for no selection, an unknown key or empty text', () => {
+      expect(() => resolveLibrarySystemPrompt({ ...base, trackerSystemPromptKey: '' })).toThrow(/zTracker library.*zTracker settings/);
+      expect(() => resolveLibrarySystemPrompt({ ...base, trackerSystemPromptKey: 'gone' })).toThrow(/zTracker settings/);
+      expect(() =>
+        resolveLibrarySystemPrompt({ ...base, trackerSystemPromptKey: 'blank', systemPrompts: { blank: { name: 'Blank', content: '  \n' } } }),
+      ).toThrow(/"Blank" is empty/);
+    });
   });
 
-  test('inserts a saved system prompt after existing leading system messages', () => {
+  test('inserts a tracker system prompt after existing leading system messages', () => {
     const result = insertSystemPromptMessage(
       [
         { role: 'system', content: 'existing system' },
         { role: 'user', content: 'hello' },
       ],
-      'saved tracker prompt',
+      'library tracker prompt',
     );
 
     expect(result).toEqual([
       { role: 'system', content: 'existing system' },
-      { role: 'system', content: 'saved tracker prompt' },
+      { role: 'system', content: 'library tracker prompt' },
       { role: 'user', content: 'hello' },
     ]);
   });
@@ -306,131 +270,5 @@ describe('system prompt helpers', () => {
     expect(PLACEHOLDER_PROMPT_TOON).toContain('Keep every array count accurate: each `[N]` must match the number of items or rows.');
     expect(PLACEHOLDER_PROMPT_TOON).toContain('Do not add wrapper keys unless the schema requires them.');
     expect(PLACEHOLDER_PROMPT_TOON).not.toContain('For arrays of scalars, use the `fieldName[count\t]: item1\titem2` layout shown in the example.');
-  });
-});
-
-describe('per-Module system-prompt preset installation (creation-time self-heal only)', () => {
-  test('ensureModuleSystemPromptPresetInstalled creates a named preset when missing', async () => {
-    const savePreset = jest.fn(async () => undefined);
-
-    const installed = await ensureModuleSystemPromptPresetInstalled(
-      { systemPrompt: { mode: 'saved', savedName: 'zTracker-Custom-1.0', content: 'custom text' } },
-      {
-        getPresetManager: () => ({
-          getCompletionPresetByName: () => undefined,
-          getPresetList: () => ({ presets: [], preset_names: [] }),
-          savePreset,
-        }),
-      },
-    );
-
-    expect(installed).toBe(true);
-    expect(savePreset).toHaveBeenCalledWith('zTracker-Custom-1.0', { name: 'zTracker-Custom-1.0', content: 'custom text' });
-  });
-
-  test('ensureModuleSystemPromptPresetInstalled leaves an existing preset untouched', async () => {
-    const savePreset = jest.fn(async () => undefined);
-
-    const installed = await ensureModuleSystemPromptPresetInstalled(
-      { systemPrompt: { mode: 'saved', savedName: 'zTracker-Custom-1.0', content: 'custom text' } },
-      {
-        getPresetManager: () => ({
-          getCompletionPresetByName: () => ({ name: 'zTracker-Custom-1.0', content: 'user-customized' }),
-          getPresetList: () => ({ presets: [], preset_names: [] }),
-          savePreset,
-        }),
-      },
-    );
-
-    expect(installed).toBe(false);
-    expect(savePreset).not.toHaveBeenCalled();
-  });
-
-  test('ensureModuleSystemPromptPresetInstalled no-ops for a Module with empty content', async () => {
-    const savePreset = jest.fn(async () => undefined);
-
-    const installed = await ensureModuleSystemPromptPresetInstalled(
-      { systemPrompt: { mode: 'profile', savedName: '', content: '' } },
-      {
-        getPresetManager: () => ({
-          getCompletionPresetByName: () => undefined,
-          getPresetList: () => ({ presets: [], preset_names: [] }),
-          savePreset,
-        }),
-      },
-    );
-
-    expect(installed).toBe(false);
-    expect(savePreset).not.toHaveBeenCalled();
-  });
-
-  test('ensureModuleSystemPromptPresetInstalled creates the Module\'s own preset when missing', async () => {
-    const savePreset = jest.fn(async () => undefined);
-
-    const installed = await ensureModuleSystemPromptPresetInstalled(
-      { systemPrompt: { mode: 'saved', savedName: 'zTracker-SceneTracker-1.0', content: 'scene extraction text' } },
-      {
-        getPresetManager: () => ({
-          getCompletionPresetByName: () => undefined,
-          getPresetList: () => ({ presets: [], preset_names: [] }),
-          savePreset,
-        }),
-      },
-    );
-
-    expect(installed).toBe(true);
-    expect(savePreset).toHaveBeenCalledWith('zTracker-SceneTracker-1.0', {
-      name: 'zTracker-SceneTracker-1.0',
-      content: 'scene extraction text',
-    });
-  });
-
-  test('checkModuleSystemPromptPresetExists reports a missing preset without creating it', () => {
-    const savePreset = jest.fn(async () => undefined);
-
-    const exists = checkModuleSystemPromptPresetExists(
-      { systemPrompt: { mode: 'saved', savedName: 'zTracker-SceneTracker-1.0', content: 'scene extraction text' } },
-      {
-        getPresetManager: () => ({
-          getCompletionPresetByName: () => undefined,
-          getPresetList: () => ({ presets: [], preset_names: [] }),
-          savePreset,
-        }),
-      },
-    );
-
-    expect(exists).toBe(false);
-    expect(savePreset).not.toHaveBeenCalled();
-  });
-
-  test('checkModuleSystemPromptPresetExists reports true when the preset is present', () => {
-    const exists = checkModuleSystemPromptPresetExists(
-      { systemPrompt: { mode: 'saved', savedName: 'zTracker-SceneTracker-1.0', content: 'scene extraction text' } },
-      {
-        getPresetManager: () => ({
-          getCompletionPresetByName: () => ({ name: 'zTracker-SceneTracker-1.0', content: 'scene extraction text' }),
-          getPresetList: () => ({ presets: [], preset_names: [] }),
-        }),
-      },
-    );
-
-    expect(exists).toBe(true);
-  });
-
-  test('checkModuleSystemPromptPresetExists reports true (nothing to recreate) for a content-less Module even when the named preset is genuinely missing', () => {
-    // This is the hand-created/legacy-migrated Module case Settings.tsx relies on:
-    // showMissingSavedSystemPromptWarning (driven by hasSystemPromptPreset) must still fire so
-    // the user isn't left silently pointed at a missing preset, while showRecreateSystemPromptAction
-    // (driven by this function) stays false, since there is no shipped content to recreate from.
-    const context = {
-      getPresetManager: () => ({
-        getCompletionPresetByName: () => undefined,
-        getPresetList: () => ({ presets: [], preset_names: [] }),
-      }),
-    };
-    const contentLessModule = { systemPrompt: { mode: 'saved' as const, savedName: 'zTracker-Custom-1.0', content: '' } };
-
-    expect(hasSystemPromptPreset('zTracker-Custom-1.0', context)).toBe(false);
-    expect(checkModuleSystemPromptPresetExists(contentLessModule, context)).toBe(true);
   });
 });

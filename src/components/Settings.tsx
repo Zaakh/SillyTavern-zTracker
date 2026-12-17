@@ -25,15 +25,7 @@ import {
 } from '../config.js';
 import { useForceUpdate } from '../hooks/useForceUpdate.js';
 import { readTextFileViaPicker } from '../file-picker.js';
-import {
-  checkModuleSystemPromptPresetExists,
-  ensureModuleSystemPromptPresetInstalled,
-  overwriteModuleSystemPromptPreset,
-  getCurrentGlobalSystemPromptName,
-  hasSystemPromptPreset,
-  listSystemPromptPresetNames,
-  shouldWarnAboutSharedSystemPromptSelection,
-} from '../system-prompt.js';
+import { readSystemPromptPresetRaw } from '../system-prompt.js';
 import { DiagnosticsSection } from './settings/DiagnosticsSection.js';
 import {
   reconcilePresetItems,
@@ -49,7 +41,7 @@ import {
 import { generateHtmlFromSchema } from './settings/generate-schema-html.js';
 import { SchemaGenerationControls } from './settings/SchemaGenerationControls.js';
 import { useSchemaGeneration, type SchemaGenerationOptions } from './settings/useSchemaGeneration.js';
-import { getGeneratedPresetName } from '../schema-generation.js';
+import { applyGeneratedPromptsToSettings } from '../schema-generation.js';
 import {
   formatSchemaHtml,
   formatSchemaText,
@@ -225,8 +217,6 @@ export const ZTrackerSettings: FC<{
   const previousSchemaSelectionRef = useRef({ moduleId: selectedModule.id, schemaPreset: moduleSettings.schemaPreset });
 
   const [diagnosticsText, setDiagnosticsText] = useState<string>('');
-  const [systemPromptRefreshRevision, setSystemPromptRefreshRevision] = useState(0);
-  const [isRecreatingSystemPrompt, setRecreatingSystemPrompt] = useState(false);
   const [isGenerationOpen, setGenerationOpen] = useState(true);
   const [isInjectionOpen, setInjectionOpen] = useState(true);
 
@@ -270,42 +260,6 @@ export const ZTrackerSettings: FC<{
     }));
   }, [moduleSettings.schemaPresets]);
   const currentChatSchemaPresetState = getCurrentChatSchemaPresetState(moduleSettings, selectedModule.id);
-
-  const systemPromptItems = useMemo((): PresetItem[] => {
-    return listSystemPromptPresetNames().map((name) => ({
-      value: name,
-      label: name,
-    }));
-  }, [moduleSettings.trackerSystemPromptMode, moduleSettings.trackerSystemPromptSavedName, systemPromptRefreshRevision]);
-
-  const currentGlobalSystemPromptName = getCurrentGlobalSystemPromptName();
-  const showSharedSystemPromptWarning = shouldWarnAboutSharedSystemPromptSelection(moduleSettings);
-  const showMissingSavedSystemPromptWarning =
-    moduleSettings.trackerSystemPromptMode === 'saved' &&
-    moduleSettings.trackerSystemPromptSavedName.trim().length > 0 &&
-    systemPromptItems.length > 0 &&
-    !hasSystemPromptPreset(moduleSettings.trackerSystemPromptSavedName);
-  // Only Modules with their own shipped/imported prompt text can self-heal a missing preset -
-  // hand-created or legacy-migrated Modules keep today's warn-only behavior (see system-prompt.ts).
-  // checkModuleSystemPromptPresetExists reports `true` (nothing to recreate) for content-less
-  // Modules, so this also implicitly gates the action on non-empty content.
-  const showRecreateSystemPromptAction = showMissingSavedSystemPromptWarning && !checkModuleSystemPromptPresetExists(selectedModule);
-
-  const refreshSystemPromptState = useCallback(() => {
-    setSystemPromptRefreshRevision((revision) => revision + 1);
-  }, []);
-
-  const recreateModuleSystemPromptPreset = useCallback(async () => {
-    setRecreatingSystemPrompt(true);
-    try {
-      const installed = await ensureModuleSystemPromptPresetInstalled(selectedModule);
-      if (installed) {
-        refreshSystemPromptState();
-      }
-    } finally {
-      setRecreatingSystemPrompt(false);
-    }
-  }, [selectedModule, refreshSystemPromptState]);
 
   const activeSchemaText = formatSchemaText(moduleSettings.schemaPresets[moduleSettings.schemaPreset]);
   const schemaDraftState = getSchemaDraftState({ currentText: schemaText, persistedText: activeSchemaText });
@@ -582,26 +536,15 @@ export const ZTrackerSettings: FC<{
     setSchemaHtmlText(generateHtmlFromSchema(JSON.parse(schemaText)));
   };
 
-  // Persists generated prompts for the captured Module id (never "the selected Module"): content, base
-  // prompt and saved-preset mode in one change, after the preset itself saved. Throws before modifying anything.
+  // Persists generated prompts for the captured Module id (never "the selected Module"): always a NEW
+  // library entry (never deduplicated or overwritten, so other Modules are unaffected), selected for the
+  // Module together with the base prompt in one change. Throws before modifying anything.
   const applyGeneratedPrompts = useCallback(
     async (moduleId: string, generated: { systemPrompt: string; prompt: string }) => {
-      const target = settingsManager.getSettings().modules?.find((candidate) => candidate.id === moduleId);
-      if (!target) throw new Error('The Module was removed while prompts were being generated.');
-      const savedName = getGeneratedPresetName(moduleId);
-      const saved = await overwriteModuleSystemPromptPreset({
-        systemPrompt: { mode: 'saved', savedName, content: generated.systemPrompt },
-      });
-      if (!saved) throw new Error('Could not save the system prompt preset in SillyTavern.');
-      updateAndRefresh((currentSettings) => {
-        const module = currentSettings.modules.find((candidate) => candidate.id === moduleId);
-        if (!module) return;
-        module.systemPrompt = { ...module.systemPrompt, mode: 'saved', savedName, content: generated.systemPrompt };
-        module.prompts = { ...module.prompts, prompt: generated.prompt };
-      });
-      refreshSystemPromptState();
+      // Throws before anything changes when the Module is gone.
+      updateAndRefresh((currentSettings) => applyGeneratedPromptsToSettings(currentSettings, moduleId, generated));
     },
-    [updateAndRefresh, refreshSystemPromptState],
+    [updateAndRefresh],
   );
 
   const activeConnectionLabel = getActiveConnectionLabel();
@@ -756,7 +699,7 @@ export const ZTrackerSettings: FC<{
   };
 
   const exportSelectedModule = () => {
-    const payload = JSON.stringify({ version: MODULE_EXPORT_VERSION, module: buildExportedTrackerModule(selectedModule, settings.transformPresets) }, null, 2);
+    const payload = JSON.stringify({ version: MODULE_EXPORT_VERSION, module: buildExportedTrackerModule(selectedModule, settings.transformPresets, settings.systemPrompts) }, null, 2);
     const blob = new Blob([payload], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -780,18 +723,13 @@ export const ZTrackerSettings: FC<{
     let importedName = '';
     let importedModuleRef: TrackerModule | undefined;
     updateModuleList((modules) => {
-      const module = createImportedTrackerModule(importedModule, modules, settingsManager.getSettings().transformPresets);
+      const current = settingsManager.getSettings();
+      const module = createImportedTrackerModule(importedModule, modules, current.transformPresets, current.systemPrompts, (name) => readSystemPromptPresetRaw(name));
       importedName = module.name;
       importedModuleRef = module;
       modules.push(module);
       return module.id;
     });
-    if (importedModuleRef) {
-      // Auto-installs the imported Module's own system-prompt preset (if it carries content) before
-      // the success toast, so it's usable immediately without a reload - see system-prompt.ts.
-      await ensureModuleSystemPromptPresetInstalled(importedModuleRef);
-      refreshSystemPromptState();
-    }
     await st_echo('success', `Imported Module "${importedName}".`);
   };
 
@@ -997,14 +935,7 @@ export const ZTrackerSettings: FC<{
                 canGenerateSchemaHtml={canGenerateSchemaHtml}
                 generateSchemaHtmlFromSchema={generateSchemaHtmlFromSchema}
                 schemaGenerationControls={schemaGenerationControls}
-                systemPromptItems={systemPromptItems}
-                refreshSystemPromptState={refreshSystemPromptState}
-                showMissingSavedSystemPromptWarning={showMissingSavedSystemPromptWarning}
-                showSharedSystemPromptWarning={showSharedSystemPromptWarning}
-                showRecreateSystemPromptAction={showRecreateSystemPromptAction}
-                recreateModuleSystemPromptPreset={recreateModuleSystemPromptPreset}
-                isRecreatingSystemPrompt={isRecreatingSystemPrompt}
-                currentGlobalSystemPromptName={currentGlobalSystemPromptName}
+                updateGlobal={updateAndRefresh}
               />
             </SettingsSectionDrawer>
 

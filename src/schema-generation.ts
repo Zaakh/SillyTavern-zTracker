@@ -4,7 +4,7 @@
  * generator. Import-safe: the model call is injected as `request`, so Jest needs no host and the
  * UI layer owns connection, reasoning stripping and persistence.
  */
-import type { PromptEngineeringMode } from './config.js';
+import { insertSystemPromptEntry, type ExtensionSettings, type PromptEngineeringMode } from './config.js';
 import { isAbortError } from './llm-actions.js';
 import { tryParseJsonWithRepair } from './parser/json.js';
 import { lintSchemaDialect, type SchemaDialectFinding } from './schema-dialect-lint.js';
@@ -44,9 +44,30 @@ const LOOSE_SCHEMA_META = {
   },
 };
 
-/** Id-derived (never name-derived) so it cannot collide with another Module's or a starter's preset. */
-export function getGeneratedPresetName(moduleId: string): string {
-  return `zTracker-${moduleId}-generated`;
+/** Name of the library entry that Generate prompts creates for a Module (suffixed by the library when taken). */
+export function getGeneratedPromptName(moduleName: string): string {
+  return `${moduleName} (generated)`;
+}
+
+/**
+ * Applies reviewed Generate-prompts output to the Module with the captured id: the system prompt always
+ * becomes a NEW library entry (never reused or overwritten, so Modules sharing an older entry are
+ * untouched), selected for the Module together with the base prompt. Touches no SillyTavern state.
+ */
+export function applyGeneratedPromptsToSettings(
+  settings: ExtensionSettings,
+  moduleId: string,
+  generated: { systemPrompt: string; prompt: string },
+): void {
+  const module = settings.modules.find((candidate) => candidate.id === moduleId);
+  if (!module) throw new Error('The Module was removed while prompts were being generated.');
+  settings.systemPrompts ??= {};
+  const promptKey = insertSystemPromptEntry(settings.systemPrompts, {
+    name: getGeneratedPromptName(module.name),
+    content: generated.systemPrompt,
+  });
+  module.systemPrompt = { mode: 'library', promptKey, savedName: '', content: '' };
+  module.prompts = { ...module.prompts, prompt: generated.prompt };
 }
 
 function throwIfAborted(signal?: AbortSignal): void {

@@ -20,7 +20,7 @@ export function getStarterGenerationExamples(): GenerationExample[] {
     return {
       brief,
       schema: (module.schema.presets as Record<string, { value: unknown }>)[module.schema.preset].value,
-      systemPrompt: module.systemPrompt.content,
+      systemPrompt: module.systemPromptDefinition.content,
       // Plot Log/Steer ship only a "used in Native mode" notice as base prompt: not a usable example.
       prompt: module.prompts.prompt.length > 400 ? module.prompts.prompt : '',
     };

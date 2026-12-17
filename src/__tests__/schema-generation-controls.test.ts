@@ -299,14 +299,14 @@ describe('schema generation controls', () => {
     expect(state.overrides).toEqual({ 'prompts-system': 'Own system lead.' });
   });
 
-  test('overwrite notice sits beside Apply in the Generate prompts dialog for a Module with existing prompt text', async () => {
+  test('overwrite notice sits beside Apply in the Generate prompts dialog and names the new library entry', async () => {
     const module = { ...createDefaultTrackerModule({ id: 'a' }), designBrief: 'x' };
-    module.systemPrompt.content = 'existing';
+    module.prompts.prompt = 'existing prompt';
     render({ request: jest.fn<Request>(), modules: [module], initial: { schemaText: CLEAN } });
 
     await click(button('Generate prompts'));
 
-    expect(inDialog('.ztracker-llm-dialog-notice').textContent).toMatch(/Apply overwrites this Module’s prompt text and generated preset immediately/);
+    expect(inDialog('.ztracker-llm-dialog-notice').textContent).toMatch(/Apply replaces this Module’s base prompt immediately and adds the system prompt as a new zTracker library entry/);
   });
 
   test('overwrite notices are inline and no confirm dialog is used', () => {

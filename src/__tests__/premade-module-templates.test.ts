@@ -12,7 +12,6 @@
  * createTrackerActions() DOM-touching request pipeline.
  */
 import { jest } from '@jest/globals';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join as joinPath } from 'node:path';
 // Jest runs from the repo root, so resolving relative to process.cwd() avoids needing
@@ -23,7 +22,7 @@ import {
   parseImportedTrackerModule,
   type ImportedTrackerModule,
 } from '../components/settings/module-import.js';
-import { defaultSettings, type TrackerModule } from '../config.js';
+import { defaultSettings, type SystemPromptEntry, type TrackerModule } from '../config.js';
 import { formatEmbeddedTrackerSnapshot } from '../embed-snapshot-transform.js';
 import { resolveTrackerModuleIncludeEntries } from '../tracker-module-chaining.js';
 import { resolveTopLevelPartsOrder } from '../tracker-parts.js';
@@ -54,6 +53,20 @@ if (!Handlebars.helpers['join']) {
   });
 }
 
+// Imports go through the real merge into one shared library, like the Settings Import button does.
+let library: Record<string, SystemPromptEntry> = {};
+beforeEach(() => {
+  library = {};
+});
+function importModule(
+  imported: ImportedTrackerModule,
+  modules: TrackerModule[],
+  presets: Record<string, any> = {},
+): TrackerModule {
+  return createImportedTrackerModule(imported, modules, presets, library);
+}
+const entryOf = (module: TrackerModule): SystemPromptEntry => library[module.systemPrompt.promptKey];
+
 const TEMPLATES_DIR = joinPath(process.cwd(), 'templates', 'modules');
 
 function loadTemplate(fileName: string): ImportedTrackerModule {
@@ -78,12 +91,13 @@ function renderModuleHtml(module: TrackerModule, data: unknown, scriptResult = '
 describe('pre-made Module templates (templates/modules/*.json)', () => {
   test('scene-tracker.json parses, imports, and renders with representative data', () => {
     const imported = loadTemplate('scene-tracker.json');
-    const sceneTracker = createImportedTrackerModule(imported, []);
+    const sceneTracker = importModule(imported, []);
 
     expect(sceneTracker.id).toBe('scene-tracker');
     expect(sceneTracker.enabled).toBe(true);
-    expect(sceneTracker.systemPrompt.content.length).toBeGreaterThan(0);
-    expect(sceneTracker.systemPrompt.savedName).toBe('zTracker-SceneTracker-1.1');
+    expect(entryOf(sceneTracker).content.length).toBeGreaterThan(0);
+    expect(entryOf(sceneTracker).name).toBe('Scene Tracker');
+    expect(sceneTracker.systemPrompt).toEqual({ mode: 'library', promptKey: 'scene-tracker', savedName: '', content: '' });
 
     const html = renderModuleHtml(sceneTracker, {
       time: '08:00:00; 01/01/2026 (Thursday)',
@@ -107,14 +121,14 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
 
   test('plot-log.json parses, imports, and renders with representative data', () => {
     const imported = loadTemplate('plot-log.json');
-    const plotLog = createImportedTrackerModule(imported, []);
+    const plotLog = importModule(imported, []);
 
     expect(plotLog.id).toBe('plot-log');
     expect(plotLog.injection.includeLastXMessages).toBe(0);
     expect(plotLog.auto.enabled).toBe(false);
     expect(plotLog.connection.source).toBe('active');
-    expect(plotLog.systemPrompt.content.length).toBeGreaterThan(0);
-    expect(plotLog.systemPrompt.savedName).toBe('zTracker-PlotLog-1.1');
+    expect(entryOf(plotLog).content.length).toBeGreaterThan(0);
+    expect(entryOf(plotLog).name).toBe('Plot Log');
 
     const html = renderModuleHtml(plotLog, {
       arc: 'Investigating the missing shipment',
@@ -129,18 +143,19 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
   test('plot-steer.json parses, imports, and renders with representative data', () => {
     // Import order matters for chaining (see the "Ordered import for chained templates"
     // requirement) - Plot Log must exist first for Plot Steer's chained entry to be eligible.
-    const plotLog = createImportedTrackerModule(loadTemplate('plot-log.json'), []);
-    const plotSteer = createImportedTrackerModule(loadTemplate('plot-steer.json'), [plotLog]);
+    const plotLog = importModule(loadTemplate('plot-log.json'), []);
+    const plotSteer = importModule(loadTemplate('plot-steer.json'), [plotLog]);
 
     expect(plotSteer.id).toBe('plot-steer');
     expect(plotSteer.auto.enabled).toBe(true);
     expect(plotSteer.auto.direction).toBe('inputs');
     expect(plotSteer.injection.includeLastXMessages).toBe(1);
     expect(plotSteer.connection.source).toBe('active');
-    expect(plotSteer.systemPrompt.content.length).toBeGreaterThan(0);
-    expect(plotSteer.systemPrompt.savedName).toBe('zTracker-PlotSteer-1.1');
-    // Plot Log and Plot Steer each carry their own tailored prompt, not a shared/duplicated one.
-    expect(plotSteer.systemPrompt.content).not.toBe(plotLog.systemPrompt.content);
+    expect(entryOf(plotSteer).content.length).toBeGreaterThan(0);
+    expect(entryOf(plotSteer).name).toBe('Plot Steer');
+    // Plot Log and Plot Steer each carry their own tailored prompt entry, not a shared one.
+    expect(plotSteer.systemPrompt.promptKey).not.toBe(plotLog.systemPrompt.promptKey);
+    expect(entryOf(plotSteer).content).not.toBe(entryOf(plotLog).content);
 
     const html = renderModuleHtml(plotSteer, { nextBeat: 'Reveal the dockmaster was bribed.', pacing: 'twist' });
     expect(html).toContain('Reveal the dockmaster was bribed.');
@@ -148,8 +163,8 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
   });
 
   test('plot-steer.json chained entry is eligible when Plot Log is imported first and ordered earlier', () => {
-    const plotLog = createImportedTrackerModule(loadTemplate('plot-log.json'), []);
-    const plotSteer = createImportedTrackerModule(loadTemplate('plot-steer.json'), [plotLog]);
+    const plotLog = importModule(loadTemplate('plot-log.json'), []);
+    const plotSteer = importModule(loadTemplate('plot-steer.json'), [plotLog]);
 
     const resolved = resolveTrackerModuleIncludeEntries(plotSteer, [plotLog, plotSteer]);
     const chainedEntry = resolved.find((entry) => !entry.isSelf);
@@ -157,38 +172,34 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
     expect(chainedEntry?.eligible).toBe(true);
   });
 
-  // Self-heal (ensureModuleSystemPromptPresetInstalled) only ever creates a missing preset - it
-  // never detects or repairs stale preset text, so a content edit that forgets to bump the
-  // matching savedName version would silently strand existing users on the old preset forever.
-  // This hash must be updated (and the corresponding savedName suffix bumped) whenever a shipped
-  // template's systemPrompt.content intentionally changes - see design.md "Preset naming".
-  const EXPECTED_SYSTEM_PROMPT_CONTENT_HASH: Record<string, string> = {
-    'zTracker-SceneTracker-1.1': 'ebc81431619a',
-    'zTracker-PlotLog-1.1': 'd7dfb1871836',
-    'zTracker-PlotSteer-1.1': '7f63cdc92ddd',
-    'zTracker-CharacterAppearance-1.0': '19fd2f43528e',
-    'zTracker-ImagePromptMoss-1.0': '2d07b492d3c2',
-  };
+  const TEMPLATE_FILES = ['scene-tracker.json', 'plot-log.json', 'plot-steer.json', 'character-appearance.json', 'image-prompt-moss.json'];
 
-  test.each(['scene-tracker.json', 'plot-log.json', 'plot-steer.json', 'character-appearance.json', 'image-prompt-moss.json'])(
-    '%s system-prompt content hash matches its declared preset version',
-    (fileName) => {
-      const { systemPrompt } = loadTemplate(fileName);
-      const savedName = systemPrompt?.savedName ?? '';
-      const content = systemPrompt?.content ?? '';
-      const actualHash = createHash('sha256').update(content).digest('hex').slice(0, 12);
+  test.each(TEMPLATE_FILES)('%s ships its system prompt as an embedded library definition, not a host preset', (fileName) => {
+    const { systemPrompt, systemPromptDefinition } = loadTemplate(fileName);
 
-      expect(EXPECTED_SYSTEM_PROMPT_CONTENT_HASH[savedName]).toBe(actualHash);
-    },
-  );
+    expect(systemPrompt).toEqual({ mode: 'library', promptKey: '', savedName: '', content: '' });
+    expect(systemPromptDefinition?.name?.length).toBeGreaterThan(0);
+    expect(systemPromptDefinition?.content?.length).toBeGreaterThan(0);
+  });
+
+  test('importing all five templates yields one library entry each, even though several share a prompt style', () => {
+    const modules: TrackerModule[] = [];
+    for (const fileName of TEMPLATE_FILES) modules.push(importModule(loadTemplate(fileName), modules));
+
+    expect(Object.keys(library)).toHaveLength(5);
+    expect(new Set(modules.map((module) => module.systemPrompt.promptKey)).size).toBe(5);
+    expect(Object.values(library).map((entry) => entry.name).sort()).toEqual(
+      ['Character Appearance', 'Image Prompt (MOSS)', 'Plot Log', 'Plot Steer', 'Scene Tracker'],
+    );
+  });
 
   test('plot-steer.json chained entry goes dormant (not an error) when imported before Plot Log', () => {
     // Simulates a user importing the files in the wrong order: Plot Steer ends up with an
     // earlier generation.order than Plot Log, per createImportedTrackerModule's append-only
     // ordering, so the chained entry must be dormant rather than throwing or silently resolving
     // as eligible - see the "Ordered import for chained templates" spec requirement.
-    const plotSteer = createImportedTrackerModule(loadTemplate('plot-steer.json'), []);
-    const plotLog = createImportedTrackerModule(loadTemplate('plot-log.json'), [plotSteer]);
+    const plotSteer = importModule(loadTemplate('plot-steer.json'), []);
+    const plotLog = importModule(loadTemplate('plot-log.json'), [plotSteer]);
 
     const resolved = resolveTrackerModuleIncludeEntries(plotSteer, [plotSteer, plotLog]);
     const chainedEntry = resolved.find((entry) => !entry.isSelf);
@@ -235,12 +246,12 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
 
   test('character-appearance.json parses, imports, and renders every field with no copy row or image', () => {
     const template = loadTemplate('character-appearance.json');
-    const module = createImportedTrackerModule(template, []);
+    const module = importModule(template, []);
     const schema = module.schema.presets[module.schema.preset].value;
 
     expect(module.id).toBe('character-appearance');
     expect(module.name).toBe('Character Appearance');
-    expect(module.systemPrompt.savedName).toBe('zTracker-CharacterAppearance-1.0');
+    expect(entryOf(module).name).toBe('Character Appearance');
     expect(module.auto.enabled).toBe(false);
     expect(module.injection.includeLastXMessages).toBe(0);
     expect(module.injection.transformPreset).toBe('flat');
@@ -263,7 +274,7 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
   });
 
   test('character-appearance.json: every required schema field is rendered by the HTML template', () => {
-    const module = createImportedTrackerModule(loadTemplate('character-appearance.json'), []);
+    const module = importModule(loadTemplate('character-appearance.json'), []);
     const schema = module.schema.presets[module.schema.preset].value as any;
     for (const [group, def] of Object.entries<any>(schema.properties)) {
       for (const field of def.required) {
@@ -273,20 +284,20 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
   });
 
   test('character-appearance.json keeps its id next to an existing subject-appearance Module', () => {
-    const legacy = { ...createImportedTrackerModule(loadTemplate('plot-log.json'), []), id: 'subject-appearance' };
-    const imported = createImportedTrackerModule(loadTemplate('character-appearance.json'), [legacy]);
+    const legacy = { ...importModule(loadTemplate('plot-log.json'), []), id: 'subject-appearance' };
+    const imported = importModule(loadTemplate('character-appearance.json'), [legacy]);
     expect(imported.id).toBe('character-appearance');
     expect(legacy.id).toBe('subject-appearance');
   });
 
   test('image-prompt-moss.json imports with its chain, disabled script and copyable prompt', () => {
-    const characterAppearance = createImportedTrackerModule(loadTemplate('character-appearance.json'), []);
+    const characterAppearance = importModule(loadTemplate('character-appearance.json'), []);
     const template = loadTemplate('image-prompt-moss.json');
-    const imagePrompt = createImportedTrackerModule(template, [characterAppearance]);
+    const imagePrompt = importModule(template, [characterAppearance]);
     const script = { script: '/sd quiet=true {{var::data.imagePrompt}}', enabled: false };
 
     expect(imagePrompt.id).toBe('image-prompt-moss');
-    expect(imagePrompt.systemPrompt.savedName).toBe('zTracker-ImagePromptMoss-1.0');
+    expect(entryOf(imagePrompt).name).toBe('Image Prompt (MOSS)');
     expect(imagePrompt.auto.enabled).toBe(false);
     expect(imagePrompt.injection.includeLastXMessages).toBe(0);
     expect(imagePrompt.generation.includeModules).toEqual([
@@ -311,8 +322,8 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
   });
 
   test('image-prompt-moss.json chained entry is eligible after Character Appearance and dormant when it is disabled', () => {
-    const characterAppearance = createImportedTrackerModule(loadTemplate('character-appearance.json'), []);
-    const imagePrompt = createImportedTrackerModule(loadTemplate('image-prompt-moss.json'), [characterAppearance]);
+    const characterAppearance = importModule(loadTemplate('character-appearance.json'), []);
+    const imagePrompt = importModule(loadTemplate('image-prompt-moss.json'), [characterAppearance]);
 
     const chained = (modules: TrackerModule[]) =>
       resolveTrackerModuleIncludeEntries(imagePrompt, modules).find((entry) => !entry.isSelf);
@@ -379,15 +390,7 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
               selectedProfile: { id: 'active-profile', api: 'openai', preset: 'Live Active Preset' },
             },
           },
-          // Every shipped template uses systemPrompt.mode "saved", so the sysprompt preset
-          // manager must resolve whatever savedName that Module carries.
-          getPresetManager: (apiId?: string) =>
-            apiId === 'sysprompt'
-              ? {
-                  getCompletionPresetByName: (name?: string) => (name ? { name, content: 'saved system prompt content' } : undefined),
-                  getPresetList: () => ({ presets: [], preset_names: [] }),
-                }
-              : { getSelectedPresetName: () => 'Active Preset' },
+          getPresetManager: () => ({ getSelectedPresetName: () => 'Active Preset' }),
           mainApi: 'openai',
         });
         installSillyTavernContext(context);
@@ -399,7 +402,7 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
         }
         const generateRequest = makeGenerateRequest(GENERATION_READY_RESPONSE[fileName]);
 
-        const importedModule = createImportedTrackerModule(loadTemplate(fileName), []);
+        const importedModule = importModule(loadTemplate(fileName), []);
 
         const actions = createTrackerActions({
           globalContext: {
@@ -414,7 +417,7 @@ describe('pre-made Module templates (templates/modules/*.json)', () => {
           },
           settingsManager: {
             // jsdom's globalThis may lack structuredClone; JSON round-tripping is sufficient here.
-            getSettings: () => ({ ...JSON.parse(JSON.stringify(defaultSettings)), modules: [importedModule] }),
+            getSettings: () => ({ ...JSON.parse(JSON.stringify(defaultSettings)), modules: [importedModule], systemPrompts: library }),
           } as any,
           generator: { generateRequest, abortRequest: jest.fn() } as any,
           pendingRequests: new Map(),
@@ -450,7 +453,7 @@ describe('shipped templates reference transform presets by key only', () => {
 
   test('importing a shipped template adds no presets to the global list', () => {
     const globalPresets = JSON.parse(JSON.stringify(defaultSettings.transformPresets));
-    createImportedTrackerModule(loadTemplate('plot-steer.json'), [], globalPresets);
+    importModule(loadTemplate('plot-steer.json'), [], globalPresets);
     expect(globalPresets).toEqual(defaultSettings.transformPresets);
   });
 
@@ -465,7 +468,7 @@ describe('shipped templates use the Flat preset', () => {
   test.each(['scene-tracker.json', 'plot-log.json', 'plot-steer.json', 'character-appearance.json', 'image-prompt-moss.json'])('%s selects flat and formats a bracket block', (fileName) => {
     const template = loadTemplate(fileName);
     expect(template.injection?.transformPreset).toBe('flat');
-    const module = createImportedTrackerModule(template, [], JSON.parse(JSON.stringify(defaultSettings.transformPresets)));
+    const module = importModule(template, [], JSON.parse(JSON.stringify(defaultSettings.transformPresets)));
     const data = module.schema.presets[module.schema.preset].value;
     const { text } = formatEmbeddedTrackerSnapshot(data, {
       embedZTrackerSnapshotTransformPreset: 'flat',

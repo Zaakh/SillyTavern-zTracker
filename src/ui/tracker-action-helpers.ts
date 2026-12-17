@@ -103,6 +103,8 @@ export function getPromptPresetSelections(
     effective?: Pick<EffectiveConnectionSettings, 'presetName' | 'instructName' | 'contextName'>;
     trackerSystemPromptMode?: TrackerModuleSettings['trackerSystemPromptMode'];
     trackerSystemPromptName?: string;
+    /** Library-mode entry text, passed to buildPrompt as `systemPromptContent` (text completion only). */
+    librarySystemPromptContent?: string;
   } = {},
 ) {
   const normalizePromptPresetName = (value: unknown): string | undefined => {
@@ -117,19 +119,22 @@ export function getPromptPresetSelections(
   const activeSystemPromptName = normalizePromptPresetName(options.context?.powerUserSettings?.sysprompt?.name);
 
   const { presetName, instructName, contextName } = options.effective ?? {};
-  const syspromptName = options.trackerSystemPromptMode === 'saved' || options.trackerSystemPromptMode === 'selected'
-    ? selectedApi === 'textgenerationwebui'
-      ? normalizePromptPresetName(options.trackerSystemPromptName)
-      : undefined
-    : selectedApi === 'textgenerationwebui'
-      ? activeSystemPromptName
-      : undefined;
+  const isTextCompletion = selectedApi === 'textgenerationwebui';
+  // Library mode names no host preset at all, never even the active global one.
+  const syspromptName = options.trackerSystemPromptMode === 'library' ? undefined
+    : options.trackerSystemPromptMode === 'selected'
+      ? isTextCompletion ? normalizePromptPresetName(options.trackerSystemPromptName) : undefined
+      : isTextCompletion ? activeSystemPromptName : undefined;
+  const systemPromptContent = isTextCompletion && options.trackerSystemPromptMode === 'library'
+    ? options.librarySystemPromptContent
+    : undefined;
 
   return {
     ...(presetName ? { presetName } : {}),
     ...(instructName ? { instructName } : {}),
     ...(contextName ? { contextName } : {}),
     ...(syspromptName ? { syspromptName } : {}),
+    ...(systemPromptContent ? { systemPromptContent } : {}),
   };
 }
 

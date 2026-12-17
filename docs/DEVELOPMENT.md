@@ -30,6 +30,16 @@ Test boundaries to remember:
 - Keep using narrower local fixtures for pure logic tests; the shared host harness is for host-boundary behavior, not as a default test dependency.
 - Register any custom Handlebars helpers explicitly in tests that need them.
 
+## Temporary sillytavern-utils-lib patch
+
+zTracker hands the library system prompt to `buildPrompt` as `systemPromptContent`, an option that `sillytavern-utils-lib` 1.0.64 does not have yet. Until a release ships it:
+
+- The dependency is pinned to exactly `1.0.64` and `patches/sillytavern-utils-lib+1.0.64.patch` (touching only `dist/prompt-builder.js`) is applied by `patch-package` from the `postinstall` script. `.gitattributes` marks `patches/*.patch` as `-text` so `core.autocrlf` cannot corrupt it.
+- The option's type comes from the module augmentation in `src/sillytavern-utils-lib-augmentation.ts`, and `src/__tests__/sillytavern-utils-lib-patch.test.ts` fails when the installed bundle is not patched.
+- Upstream PR: https://github.com/bmen25124/SillyTavern-Utils-Lib/pull/1
+
+When upstream releases the option: bump `sillytavern-utils-lib`, delete the patch file and `src/sillytavern-utils-lib-augmentation.ts`, and remove `patch-package` (and the `postinstall` script and `.gitattributes` rule) if nothing else uses it. After touching the dependency, re-create the patch with `npx patch-package sillytavern-utils-lib`.
+
 ## AI agent split
 
 For GitHub Copilot or other coding agents:

@@ -68,13 +68,7 @@ jest.unstable_mockModule('../file-picker.js', () => ({
 }));
 
 jest.unstable_mockModule('../system-prompt.js', () => ({
-  getCurrentGlobalSystemPromptName: () => undefined,
-  hasSystemPromptPreset: () => false,
-  listSystemPromptPresetNames: () => [],
-  shouldWarnAboutSharedSystemPromptSelection: () => false,
-  ensureModuleSystemPromptPresetInstalled: jest.fn(async () => false),
-  overwriteModuleSystemPromptPreset: jest.fn(async () => true),
-  checkModuleSystemPromptPresetExists: () => true,
+  readSystemPromptPresetRaw: () => undefined,
 }));
 
 const { ZTrackerSettings } = await import('../components/Settings.js');

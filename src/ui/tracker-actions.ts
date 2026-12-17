@@ -38,9 +38,8 @@ import {
   type EffectiveConnectionSettings,
 } from '../connection-settings.js';
 import {
-  hasSystemPromptPreset,
-  getSystemPromptPresetContent,
   insertSystemPromptMessage,
+  resolveLibrarySystemPrompt,
   resolveTrackerSystemPromptName,
 } from '../system-prompt.js';
 import {
@@ -1208,6 +1207,10 @@ export function createTrackerActions(options: {
           instructName: effective.instructName,
           contextName: effective.contextName,
           syspromptName: selectedApi === 'textgenerationwebui' ? resolveTrackerSystemPromptName(settings, context as any, profile) : undefined,
+          systemPromptSource: settings.trackerSystemPromptMode,
+          systemPromptEntryName: settings.trackerSystemPromptMode === 'library'
+            ? settings.systemPrompts?.[settings.trackerSystemPromptKey]?.name
+            : undefined,
           settingsSource: effective.source,
           fallbackFields,
           instructEnabled: selectedApi === 'textgenerationwebui' ? effective.instructEnabled : undefined,
@@ -1456,25 +1459,14 @@ export function createTrackerActions(options: {
     const skipCharacterCardInTrackerGeneration = settings.skipCharacterCardInTrackerGeneration ?? false;
 
     const syspromptName = resolveTrackerSystemPromptName(settings, context, profile);
-    let savedSystemPromptContent: string | undefined;
-    if (settings.trackerSystemPromptMode === 'saved') {
-      if (!syspromptName) {
-        throw new Error('Please select a saved system prompt in zTracker settings.');
-      }
-      if (!hasSystemPromptPreset(syspromptName, context)) {
-        throw new Error(`Saved system prompt not found: ${syspromptName}. Please select another one in zTracker settings.`);
-      }
-      savedSystemPromptContent = getSystemPromptPresetContent(syspromptName, context);
-      if (!savedSystemPromptContent) {
-        throw new Error(`Saved system prompt is empty: ${syspromptName}. Please edit it or select another one in zTracker settings.`);
-      }
-    }
+    const librarySystemPrompt = resolveLibrarySystemPrompt(settings);
 
     const promptPresetSelections = getPromptPresetSelections(apiMap.selected, {
       context,
       effective: resolveEffectiveSettings(resolvedConnection, context),
       trackerSystemPromptMode: settings.trackerSystemPromptMode,
       trackerSystemPromptName: syspromptName,
+      librarySystemPromptContent: librarySystemPrompt?.content,
     });
     const includePromptNames = apiMap.selected !== 'textgenerationwebui';
 
@@ -1575,10 +1567,10 @@ export function createTrackerActions(options: {
       console.warn('zTracker: failed to build World Info; proceeding without it.', e);
     }
 
-    // Text-completion prompt assembly can consume saved sysprompt presets directly.
+    // Text-completion prompt assembly takes the library text through buildPrompt's systemPromptContent.
     // Chat-completion paths still need the tracker prompt injected as a standalone system message.
-    if (savedSystemPromptContent && apiMap.selected !== 'textgenerationwebui') {
-      messages = insertSystemPromptMessage(messages, savedSystemPromptContent);
+    if (librarySystemPrompt && apiMap.selected !== 'textgenerationwebui') {
+      messages = insertSystemPromptMessage(messages, librarySystemPrompt.content);
     }
 
     return {

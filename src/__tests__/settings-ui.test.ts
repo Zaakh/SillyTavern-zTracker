@@ -181,7 +181,8 @@ function createMockSettings() {
     connectionSource: 'active',
     profileId: 'profile-1',
     trackerSystemPromptMode: 'profile',
-    trackerSystemPromptSavedName: '',
+    trackerSystemPromptKey: '',
+    systemPrompts: {},
     maxResponseToken: 512,
     autoMode: 'none',
     sequentialPartGeneration: false,
@@ -305,19 +306,10 @@ jest.unstable_mockModule('sillytavern-utils-lib/components/react', () => ({
   PresetItem: class PresetItemMock {},
 }));
 
-const ensureModuleSystemPromptPresetInstalledMock = jest.fn<() => Promise<boolean>>().mockResolvedValue(false);
-const checkModuleSystemPromptPresetExistsMock = jest.fn(() => true);
-const hasSystemPromptPresetMock = jest.fn(() => false);
-const listSystemPromptPresetNamesMock = jest.fn((): string[] => []);
+const readSystemPromptPresetRawMock = jest.fn<(name: string) => string | undefined>(() => undefined);
 
 jest.unstable_mockModule('../system-prompt.js', () => ({
-  getCurrentGlobalSystemPromptName: () => undefined,
-  hasSystemPromptPreset: hasSystemPromptPresetMock,
-  listSystemPromptPresetNames: listSystemPromptPresetNamesMock,
-  shouldWarnAboutSharedSystemPromptSelection: () => false,
-  ensureModuleSystemPromptPresetInstalled: ensureModuleSystemPromptPresetInstalledMock,
-  overwriteModuleSystemPromptPreset: jest.fn(async () => true),
-  checkModuleSystemPromptPresetExists: checkModuleSystemPromptPresetExistsMock,
+  readSystemPromptPresetRaw: readSystemPromptPresetRawMock,
 }));
 
 jest.unstable_mockModule('../components/settings/preset-state.js', () => ({
@@ -558,10 +550,7 @@ describe('zTracker settings connection source UI', () => {
     validateSchemaPresetDraftPairMock.mockClear();
     readTextFileViaPickerMock.mockReset();
     readTextFileViaPickerMock.mockResolvedValue(null);
-    ensureModuleSystemPromptPresetInstalledMock.mockReset().mockResolvedValue(false);
-    checkModuleSystemPromptPresetExistsMock.mockReset().mockReturnValue(true);
-    hasSystemPromptPresetMock.mockReset().mockReturnValue(false);
-    listSystemPromptPresetNamesMock.mockReset().mockReturnValue([]);
+    readSystemPromptPresetRawMock.mockReset().mockReturnValue(undefined);
     document.body.innerHTML = '<div id="root"></div>';
     sillyTavernContext = {
       chatMetadata: { zTracker: { schemaKey: 'default' } },
@@ -1526,35 +1515,42 @@ expect(Array.from(container.querySelectorAll('.ztracker-module-row-position')).m
     clickSpy.mockRestore();
   });
 
-  test('importing a module with its own system-prompt content installs its preset immediately', async () => {
+  async function importPayload(payload: unknown) {
     seedModuleSettings();
-    readTextFileViaPickerMock.mockResolvedValue(
-      JSON.stringify({
-        module: {
-          name: 'Imported With Prompt',
-          systemPrompt: { mode: 'saved', savedName: 'zTracker-Custom-1.0', content: 'custom system prompt text' },
-        },
-      }),
-    );
+    readTextFileViaPickerMock.mockResolvedValue(JSON.stringify(payload));
     const container = renderSettings();
-
     const importButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Import');
-    if (!(importButton instanceof HTMLButtonElement)) {
-      throw new Error('Import button not found');
-    }
-
+    if (!(importButton instanceof HTMLButtonElement)) throw new Error('Import button not found');
     await act(async () => {
       importButton.click();
       await Promise.resolve();
     });
+  }
 
-    expect(ensureModuleSystemPromptPresetInstalledMock).toHaveBeenCalledTimes(1);
-    const [installedModule] = ensureModuleSystemPromptPresetInstalledMock.mock.calls[0] as any[];
-    expect(installedModule.systemPrompt).toEqual({
-      mode: 'saved',
-      savedName: 'zTracker-Custom-1.0',
-      content: 'custom system prompt text',
+  test('importing a module with an embedded system prompt merges it into the library and selects it', async () => {
+    await importPayload({
+      module: { name: 'Imported With Prompt', systemPrompt: { mode: 'library', promptKey: 'foreign' }, systemPromptDefinition: { name: 'Custom', content: 'custom system prompt text' } },
     });
+
+    const imported = mockSettings.modules.find((module: any) => module.name === 'Imported With Prompt');
+    expect(mockSettings.systemPrompts).toEqual({ custom: { name: 'Custom', content: 'custom system prompt text' } });
+    expect(imported.systemPrompt).toEqual({ mode: 'library', promptKey: 'custom', savedName: '', content: '' });
+    expect(imported.systemPromptDefinition).toBeUndefined();
+  });
+
+  test('importing a legacy-format module without text falls back to the local SillyTavern preset', async () => {
+    readSystemPromptPresetRawMock.mockImplementation((name) => (name === 'zTracker-Old-1.0' ? '  host text  ' : undefined));
+    await importPayload({ module: { name: 'Legacy', systemPrompt: { mode: 'saved', savedName: 'zTracker-Old-1.0', content: '' } } });
+
+    expect(mockSettings.systemPrompts['ztracker-old-1-0']).toEqual({ name: 'zTracker-Old-1.0', content: '  host text  ' });
+  });
+
+  test('importing a foreign key without a definition creates no entry', async () => {
+    await importPayload({ module: { name: 'Foreign', systemPrompt: { mode: 'library', promptKey: 'elsewhere' } } });
+
+    const imported = mockSettings.modules.find((module: any) => module.name === 'Foreign');
+    expect(mockSettings.systemPrompts).toEqual({});
+    expect(imported.systemPrompt.promptKey).toBe('');
   });
 
   test('importing a module with a malformed include list is repaired instead of crashing the settings panel', async () => {

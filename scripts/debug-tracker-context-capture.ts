@@ -190,7 +190,7 @@ export function expectLiveLikeTrackerContext(
 	expect(captured.scenario.promptEngineeringMode).toBe(mode);
 	expect(captured.scenario.includeLastXMessages).toBe(4);
 	expect(captured.scenario.includeLastXZTrackerMessages).toBe(2);
-	expect(captured.scenario.trackerSystemPromptMode).toBe('saved');
+	expect(captured.scenario.trackerSystemPromptMode).toBe('library');
 	expect(promptMessages.map((message) => message.role)).toEqual(EXPECTED_PROMPT_ROLES);
 	expect(promptMessages[0]).toEqual({
 		role: 'system',

@@ -15,11 +15,9 @@ import {
   DEFAULT_SCHEMA_INSTRUCTION,
   generatePromptsFromBrief,
   generateSchemaFromBrief,
-  getGeneratedPresetName,
   type GenerationRequest,
   type SchemaGenerationResult,
 } from '../../schema-generation.js';
-import { hasSystemPromptPreset } from '../../system-prompt.js';
 import { openLlmActionDialog } from '../../ui/llm-action-dialog.js';
 
 const SCHEMA_OVERRIDE_ID = 'schema';
@@ -214,12 +212,9 @@ export function useSchemaGeneration(options: SchemaGenerationOptions) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [brief, examples, module.id, setStatus, options.promptEngineeringMode, options.grammarEnforcementEnabled, options.setSchemaText, options.overrideStore, options.activeConnectionLabel]);
 
-  const replacesPrompts =
-    (!!module.prompts.prompt.trim() && module.prompts.prompt !== PLACEHOLDER_PROMPT) ||
-    !!module.systemPrompt.content?.trim() ||
-    hasSystemPromptPreset(getGeneratedPresetName(module.id));
+  const replacesPrompts = !!module.prompts.prompt.trim() && module.prompts.prompt !== PLACEHOLDER_PROMPT;
 
-  /** Advanced-only: two prompts previewed side by side; Module and preset change only on Apply. */
+  /** Advanced-only: two prompts previewed side by side; Module and library change only on Apply. */
   const generatePromptsAdvanced = useCallback(() => {
     if (!brief.trim() || !options.schemaDraftIsValid || runRef.current) return;
     const moduleId = module.id;
@@ -233,8 +228,8 @@ export function useSchemaGeneration(options: SchemaGenerationOptions) {
       store: options.overrideStore,
       connectionLabel: options.activeConnectionLabel,
       applyNotice: replacesPrompts
-        ? 'Apply overwrites this Module’s prompt text and generated preset immediately.'
-        : 'Apply saves the prompts and a system prompt preset immediately.',
+        ? 'Apply replaces this Module’s base prompt immediately and adds the system prompt as a new zTracker library entry.'
+        : 'Apply saves the base prompt immediately and adds the system prompt as a new zTracker library entry.',
       run: async ([system, base], signal, onProgress) => {
         const result = await generatePromptsFromBrief({
           brief,
@@ -249,7 +244,7 @@ export function useSchemaGeneration(options: SchemaGenerationOptions) {
       },
       apply: async ([systemPrompt, prompt]) => {
         await options.applyGeneratedPrompts(moduleId, { systemPrompt, prompt });
-        setStatus(moduleId, { info: 'Prompts applied (system prompt preset saved).' });
+        setStatus(moduleId, { info: 'Prompts applied (new library system prompt created).' });
       },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps

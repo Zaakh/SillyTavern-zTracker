@@ -24,7 +24,8 @@ function makeStarterTemplate(id: string, name: string, includeModules?: Array<{ 
       name,
       enabled: true,
       order: 0,
-      systemPrompt: { mode: 'saved', savedName: `zTracker-${id}-1.0`, content: `${name} system prompt content` },
+      systemPrompt: { mode: 'library', promptKey: '', savedName: '', content: '' },
+      systemPromptDefinition: { name, content: `${name} system prompt content` },
       ...(includeModules ? { generation: { includeModules } } : {}),
     },
   };
@@ -49,6 +50,7 @@ function makeSettingsManager(initial: ExtensionSettings) {
 
 describe('seedStarterTrackerModules', () => {
   let extensionSettingsRecord: Record<string, unknown>;
+  const savePreset = jest.fn(async () => undefined);
   // jsdom's jest environment doesn't expose structuredClone by default; mirror the polyfill used
   // by other jsdom-environment suites in this repo (see tracker-actions.*.test.ts).
   const originalStructuredClone = globalThis.structuredClone;
@@ -62,13 +64,14 @@ describe('seedStarterTrackerModules', () => {
   });
 
   beforeEach(() => {
+    savePreset.mockClear();
     extensionSettingsRecord = { zTracker: defaultSettings };
     (globalThis as any).SillyTavern = {
       getContext: () => ({
         getPresetManager: () => ({
           getCompletionPresetByName: () => undefined,
           getPresetList: () => ({ presets: [], preset_names: [] }),
-          savePreset: jest.fn(async () => undefined),
+          savePreset,
         }),
       }),
     };
@@ -108,6 +111,16 @@ describe('seedStarterTrackerModules', () => {
     expect(settingsManager.saveSettings).toHaveBeenCalledTimes(1);
     // A fully-successful seed is not degraded, so it must stay silent - no toast noise on the happy path.
     expect(stEcho).not.toHaveBeenCalled();
+    // Prompts live in the zTracker library: one entry per distinct template prompt, nothing written to SillyTavern.
+    expect(Object.values(settingsManager.getSettings().systemPrompts).map((entry) => entry.name)).toEqual([
+      'Scene Tracker',
+      'Plot Log',
+      'Plot Steer',
+      'Character Appearance',
+      'Image Prompt (MOSS)',
+    ]);
+    expect(seeded.map((module) => module.systemPrompt.promptKey)).toEqual(Object.keys(settingsManager.getSettings().systemPrompts));
+    expect(savePreset).not.toHaveBeenCalled();
   });
 
   test('one template failing to fetch still seeds the other two, and shows a partial-failure warning', async () => {

@@ -7,7 +7,7 @@ import { GenerationPromptTemplatesSection } from './GenerationPromptTemplatesSec
 import { PostGenerationScriptSection } from './PostGenerationScriptSection.js';
 import { IncludeModulesSection } from './IncludeModulesSection.js';
 import { SchemaPresetSection } from './SchemaPresetSection.js';
-import type { SettingsUpdateAndRefresh } from './settings-shared.js';
+import type { SettingsUpdateAndRefresh, SettingsUpdateGlobal } from './settings-shared.js';
 import { SystemPromptSettingsSection } from './SystemPromptSettingsSection.js';
 import { WorldInfoPolicySection } from './WorldInfoPolicySection.js';
 
@@ -50,14 +50,7 @@ export const TrackerGenerationSection: FC<{
   canGenerateSchemaHtml: boolean;
   generateSchemaHtmlFromSchema: () => void;
   schemaGenerationControls?: ReactNode;
-  systemPromptItems: PresetItem[];
-  refreshSystemPromptState: () => void;
-  showMissingSavedSystemPromptWarning: boolean;
-  showSharedSystemPromptWarning: boolean;
-  showRecreateSystemPromptAction: boolean;
-  recreateModuleSystemPromptPreset: () => void | Promise<void>;
-  isRecreatingSystemPrompt: boolean;
-  currentGlobalSystemPromptName?: string;
+  updateGlobal: SettingsUpdateGlobal;
   testGrammarSchemaEnforcement: (moduleId: string) => Promise<{ supported: boolean; message: string }>;
 }> = ({
   settings,
@@ -97,14 +90,7 @@ export const TrackerGenerationSection: FC<{
   canGenerateSchemaHtml,
   generateSchemaHtmlFromSchema,
   schemaGenerationControls,
-  systemPromptItems,
-  refreshSystemPromptState,
-  showMissingSavedSystemPromptWarning,
-  showSharedSystemPromptWarning,
-  showRecreateSystemPromptAction,
-  recreateModuleSystemPromptPreset,
-  isRecreatingSystemPrompt,
-  currentGlobalSystemPromptName,
+  updateGlobal,
   testGrammarSchemaEnforcement,
 }) => {
   return (
@@ -125,14 +111,8 @@ export const TrackerGenerationSection: FC<{
       <SystemPromptSettingsSection
         settings={settings}
         updateAndRefresh={updateAndRefresh}
-        systemPromptItems={systemPromptItems}
-        refreshSystemPromptState={refreshSystemPromptState}
-        showMissingSavedSystemPromptWarning={showMissingSavedSystemPromptWarning}
-        showSharedSystemPromptWarning={showSharedSystemPromptWarning}
-        showRecreateSystemPromptAction={showRecreateSystemPromptAction}
-        recreateModuleSystemPromptPreset={recreateModuleSystemPromptPreset}
-        isRecreatingSystemPrompt={isRecreatingSystemPrompt}
-        currentGlobalSystemPromptName={currentGlobalSystemPromptName}
+        updateGlobal={updateGlobal}
+        moduleId={selectedModule.id}
       />
 
       <SchemaPresetSection

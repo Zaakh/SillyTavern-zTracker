@@ -20,6 +20,10 @@ import {
   migrateTrackerModuleSystemPromptContent,
   migrateTrackerModuleWorldInfoAllowlists,
   migrateTransformPresetsToGlobal,
+  mergeIntoLibrary,
+  migrateSystemPromptsToLibrary,
+  mergeSystemPrompt,
+  insertSystemPromptEntry,
   mergeTransformPresets,
   seedBuiltInTransformPresets,
   normalizeWorldInfoAllowlist,
@@ -171,7 +175,7 @@ describe('tracker module defaults', () => {
     );
     expect(legacySettings.modules[0].auto.enabled).toBe(true);
     expect(legacySettings.modules[0].connection).toEqual({ source: 'active', profileId: 'profile-1' });
-    expect(legacySettings.modules[0].systemPrompt).toEqual({ mode: 'saved', savedName: 'System A', content: '' });
+    expect(legacySettings.modules[0].systemPrompt).toEqual({ mode: 'saved', promptKey: '', savedName: 'System A', content: '' });
     expect(legacySettings.modules[0].generation).toEqual(
       expect.objectContaining({
         mode: 'sequential-parts',
@@ -334,7 +338,7 @@ describe('migrateTrackerModuleSystemPromptContent', () => {
 
   test('is idempotent and never overwrites an existing content string, including an empty one', () => {
     const module = createDefaultTrackerModule({ id: 'scene', name: 'Scene', order: 0 });
-    module.systemPrompt.content = 'shipped prompt text';
+    (module.systemPrompt as any).content = 'shipped prompt text';
     const settings: any = { ...structuredClone(defaultSettings), modules: [module] };
 
     expect(migrateTrackerModuleSystemPromptContent(settings)).toBe(false);
@@ -684,5 +688,78 @@ describe('global transform presets', () => {
 
     applySettingsToTrackerModule(settings.modules[0], flat);
     expect(settings.modules[0].injection.transformPresets).toBeUndefined();
+  });
+});
+
+describe('system prompt library merge rule', () => {
+  test('reuses a whole-value match with text', () => {
+    const library = { scene: { name: 'Scene', content: 'text' } };
+
+    expect(mergeSystemPrompt(library, { content: 'text', name: 'Scene' })).toBe('scene');
+    expect(Object.keys(library)).toEqual(['scene']);
+  });
+
+  test('a text-only match under another name becomes a new entry', () => {
+    const library = { scene: { name: 'Scene', content: 'text' } };
+
+    expect(mergeSystemPrompt(library, { name: 'Other', content: 'text' })).toBe('other');
+    expect(Object.keys(library)).toEqual(['scene', 'other']);
+  });
+
+  test('a clash suffixes both key and name, and keeps counting', () => {
+    const library: Record<string, { name: string; content: string }> = { scene: { name: 'Scene', content: 'mine' } };
+
+    expect(mergeSystemPrompt(library, { name: 'Scene', content: 'theirs' })).toBe('scene-2');
+    expect(mergeSystemPrompt(library, { name: 'Scene', content: 'third' })).toBe('scene-3');
+    expect(library['scene-2'].name).toBe('Scene (2)');
+    expect(library['scene-3'].name).toBe('Scene (3)');
+  });
+
+  test('empty text is never shared, even between identical empty entries', () => {
+    const library = {};
+
+    expect(mergeSystemPrompt(library, { name: 'Gone', content: '' })).toBe('gone');
+    expect(mergeSystemPrompt(library, { name: 'Gone', content: '  ' })).toBe('gone-2');
+    expect(Object.keys(library)).toHaveLength(2);
+  });
+
+  test('insertSystemPromptEntry never deduplicates, even an identical entry', () => {
+    const library = { 'new-tracker-generated': { name: 'New Tracker (generated)', content: 'x' } };
+
+    expect(insertSystemPromptEntry(library, { name: 'New Tracker (generated)', content: 'x' })).toBe('new-tracker-generated-2');
+  });
+
+  test('mergeIntoLibrary without name suffixing keeps the transform preset behaviour', () => {
+    const library: Record<string, { name: string; extra?: number }> = { copy: { name: 'Same' } };
+
+    expect(mergeIntoLibrary(library, { name: 'Same', extra: 1 }, { baseKey: 'copy' })).toBe('copy-2');
+    expect(library['copy-2'].name).toBe('Same');
+  });
+});
+
+describe('legacy saved system prompt mapping', () => {
+  test('a legacy flat saved selection keeps its preset name so the startup migration can copy the host text', () => {
+    const settings: any = { trackerSystemPromptMode: 'saved', trackerSystemPromptSavedName: 'Old Preset' };
+    const module = createTrackerModuleFromLegacySettings(settings, { id: 'a', name: 'A' });
+
+    expect(module.systemPrompt).toEqual({ mode: 'saved', promptKey: '', savedName: 'Old Preset', content: '' });
+  });
+
+  test('migration clears inert fields on profile/selected Modules and leaves a Module alone while the host manager is not ready', () => {
+    const profile: any = createDefaultTrackerModule({ id: 'p', name: 'P' });
+    profile.systemPrompt = { mode: 'profile', savedName: 'old', content: 'old text' };
+    const saved: any = createDefaultTrackerModule({ id: 's', name: 'S' });
+    saved.systemPrompt = { mode: 'saved', savedName: 'preset', content: 'stored' };
+    const settings: any = { ...structuredClone(defaultSettings), modules: [profile, saved] };
+
+    const result = migrateSystemPromptsToLibrary(settings, () => null);
+
+    expect(result.changed).toBe(true);
+    expect(settings.modules[0].systemPrompt).toEqual({ mode: 'profile', promptKey: '', savedName: '', content: '' });
+    expect(settings.modules[1].systemPrompt.mode).toBe('saved');
+    expect(settings.systemPrompts).toEqual({});
+
+    migrateSystemPromptsToLibrary(settings, () => 'host text');
+    expect(settings.modules[1].systemPrompt).toEqual({ mode: 'library', promptKey: 'preset', savedName: '', content: '' });
   });
 });

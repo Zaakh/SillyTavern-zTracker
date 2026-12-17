@@ -11,7 +11,6 @@ import { createImportedTrackerModule, parseImportedTrackerModule } from './compo
 import { defaultSettings, ExtensionSettings, extensionName, TrackerModule } from './config.js';
 import { EXTENSION_KEY } from './extension-metadata.js';
 import { getThirdPartyExtensionBasePath } from './extension-install.js';
-import { ensureModuleSystemPromptPresetInstalled } from './system-prompt.js';
 
 // Fixed seed order: Plot Steer's chained include-list entry targets Plot Log, and Image Prompt's targets
 // Character Appearance, both by id. Chaining eligibility requires the target Module's generation order to
@@ -69,7 +68,7 @@ export async function seedStarterTrackerModules(options: {
       if (!imported) {
         throw new Error(`${templateName}.json did not parse as an importable Module`);
       }
-      const module = createImportedTrackerModule(imported, seededModules, settings.transformPresets);
+      const module = createImportedTrackerModule(imported, seededModules, settings.transformPresets, settings.systemPrompts);
       module.enabled = templateName === ENABLED_BY_DEFAULT_TEMPLATE;
       seededModules.push(module);
     } catch (error) {
@@ -79,14 +78,6 @@ export async function seedStarterTrackerModules(options: {
 
   settings.modules = seededModules;
   options.settingsManager.saveSettings();
-
-  for (const module of seededModules) {
-    try {
-      await ensureModuleSystemPromptPresetInstalled(module);
-    } catch (error) {
-      console.warn(`zTracker: failed to install the system prompt preset for seeded Module "${module.id}".`, error);
-    }
-  }
 
   // Surface a degraded setup to the user instead of leaving it discoverable only via the console -
   // full failure additionally relies on the existing read-time zero-Modules recovery fallback to
