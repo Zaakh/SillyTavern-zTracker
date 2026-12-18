@@ -1,5 +1,5 @@
 import { st_echo } from 'sillytavern-utils-lib/config';
-import type { ContextMenuTrackerActionsDependencies } from './tracker-actions.js';
+import type { ContextMenuTrackerActionsDependencies, RunWaitContext } from './tracker-actions.js';
 import {
   buildArrayItemCleanupTarget,
   buildArrayItemFieldCleanupTarget,
@@ -30,9 +30,11 @@ export function createContextMenuTrackerActions(dependencies: ContextMenuTracker
       moduleId?: string;
       button: Element | null | undefined;
       errorContext: string;
-      callback: (handle: StatusIndicatorHandle) => Promise<void>;
+      callback: (handle: StatusIndicatorHandle, run: RunWaitContext) => Promise<void>;
     },
   ): Promise<boolean> => {
+    // Registered before any await so later runs can wait on this one and the badge cancel reaches it.
+    const record = dependencies.beginRun(options.messageId, options.moduleId);
     try {
       options.button?.classList.add('spinning');
       await withMessageStatusIndicator(
@@ -48,7 +50,7 @@ export function createContextMenuTrackerActions(dependencies: ContextMenuTracker
         },
         (handle) => {
           handle.setPhase('preparing');
-          return options.callback(handle);
+          return options.callback(handle, { record, setPhase: handle.setPhase });
         },
       );
       return true;
@@ -59,6 +61,7 @@ export function createContextMenuTrackerActions(dependencies: ContextMenuTracker
       }
       return false;
     } finally {
+      record.finish();
       options.button?.classList.remove('spinning');
     }
   };
@@ -242,9 +245,9 @@ export function createContextMenuTrackerActions(dependencies: ContextMenuTracker
       moduleId,
       button: partButton,
       errorContext: 'generating tracker part',
-      callback: async (handle) => {
+      callback: async (handle, run) => {
         const { message, settings, schemaPresetKey, currentTracker, chatJsonValue, chatHtmlValue, messages, worldInfo, partsOrder, partsMeta, makeRequest } =
-          await dependencies.prepareExistingTrackerGeneration(id, notifySchemaMismatch, moduleId);
+          await dependencies.prepareExistingTrackerGeneration(id, notifySchemaMismatch, moduleId, run);
         if (!currentTracker || typeof currentTracker !== 'object') {
           throw new Error('No existing tracker found for this message. Generate a full tracker first.');
         }
@@ -308,9 +311,9 @@ export function createContextMenuTrackerActions(dependencies: ContextMenuTracker
       moduleId,
       button: options.button,
       errorContext: options.errorContext,
-      callback: async (handle) => {
+      callback: async (handle, run) => {
         const { message, settings, schemaPresetKey, currentTracker, chatJsonValue, chatHtmlValue, messages, worldInfo, partsOrder, partsMeta, makeRequest } =
-          await dependencies.prepareExistingTrackerGeneration(id, notifySchemaMismatch, moduleId);
+          await dependencies.prepareExistingTrackerGeneration(id, notifySchemaMismatch, moduleId, run);
         if (!currentTracker || typeof currentTracker !== 'object') {
           throw new Error('No existing tracker found for this message. Generate a full tracker first.');
         }
@@ -381,9 +384,9 @@ export function createContextMenuTrackerActions(dependencies: ContextMenuTracker
       moduleId,
       button: options.button,
       errorContext: options.errorContext,
-      callback: async (handle) => {
+      callback: async (handle, run) => {
         const { message, settings, schemaPresetKey, currentTracker, chatJsonValue, chatHtmlValue, messages, worldInfo, partsOrder, partsMeta, makeRequest } =
-          await dependencies.prepareExistingTrackerGeneration(id, notifySchemaMismatch, moduleId);
+          await dependencies.prepareExistingTrackerGeneration(id, notifySchemaMismatch, moduleId, run);
         if (!currentTracker || typeof currentTracker !== 'object') {
           throw new Error('No existing tracker found for this message. Generate a full tracker first.');
         }

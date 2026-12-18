@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.30.1] - 2026-12-18
+
+### Fixed
+
+- Overlapping manual runs no longer read stale chained or self-history context: a Module run (full, sequential or part / item / field regeneration) now waits for an in-flight run of a Module it chains in, or of its own Module on an earlier message, and its badge shows "waiting for <Module>". Cancelling from the badge or switching chats during the wait sends nothing.
+
 ## [2.30.0] - 2026-12-17
 
 ### Added
