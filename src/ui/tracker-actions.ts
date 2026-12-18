@@ -120,6 +120,19 @@ interface TextCompletionStoryStringFormatter {
 /** Lets a run report its phase and "part N/M" to its badge. */
 type RunProgress = { setPhase: (phase: string) => void; setPart: (part?: string) => void };
 
+/** One in-flight prompt-building run; other runs wait on `done` (never rejects) and the badge cancel aborts `abort`. */
+export type RunRecord = {
+  chatId: string | undefined;
+  messageId: number;
+  moduleId: string;
+  done: Promise<void>;
+  abort: AbortController;
+  finish: () => void;
+};
+
+/** What a run hands to prepareTrackerGeneration so it can wait on other runs and report the wait. */
+export type RunWaitContext = { record: RunRecord; setPhase: (phase: string) => void };
+
 const NO_PROGRESS: RunProgress = { setPhase: () => undefined, setPart: () => undefined };
 const PREPARING_PHASE = 'preparing';
 const WAITING_FOR_MODEL_PHASE = 'waiting for the model';
@@ -203,10 +216,13 @@ const FIXED_SERVER_TEXTGEN_TYPES = new Set(['openrouter', 'togetherai', 'mancer'
 /** Defines the callback contract consumed by the extracted context-menu tracker actions module. */
 export type ContextMenuTrackerActionsDependencies = {
   cancelIfPending: (messageId: number, moduleId?: string) => boolean;
+  /** Registers an in-flight run synchronously; the caller must call `finish()` when it ends. */
+  beginRun: (messageId: number, moduleId?: string) => RunRecord;
   prepareExistingTrackerGeneration: (
     messageId: number,
     notifySchemaMismatch?: boolean,
     moduleId?: string,
+    run?: RunWaitContext,
   ) => Promise<PrepareExistingTrackerGenerationResult>;
   requestStructuredTrackerContent: (options: RequestStructuredTrackerContentOptions) => Promise<unknown>;
   persistResolvedTrackerUpdate: (options: PersistResolvedTrackerUpdateOptions) => Promise<void>;
@@ -406,7 +422,7 @@ export function createTrackerActions(options: {
   textCompletionStoryStringFormatterLoader?: () => Promise<TextCompletionStoryStringFormatter | undefined>;
 }) {
   const { globalContext, settingsManager, generator, pendingRequests, renderTrackerWithDeps, importMetaUrl } = options;
-  const pendingSequences = new Map<string, { cancelled: boolean }>();
+  const activeRuns = new Set<RunRecord>();
   const pendingRequestsByRun = new Map<string, string>();
   const localPendingRequestAborters = new Map<string, AbortController>();
   let nextLocalRequestId = 0;
@@ -417,6 +433,29 @@ export function createTrackerActions(options: {
 
   function makeTrackerRunKey(messageId: number, moduleId = DEFAULT_MODULE_ID) {
     return `${messageId}:${moduleId}`;
+  }
+
+  function getActiveChatId(): string | undefined {
+    return (SillyTavern.getContext() as any).getCurrentChatId?.();
+  }
+
+  /** Registers an in-flight run; must be called synchronously (before any await) so later runs can see it. */
+  function beginRun(messageId: number, moduleId = DEFAULT_MODULE_ID): RunRecord {
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => (finish = resolve));
+    const record: RunRecord = {
+      chatId: getActiveChatId(),
+      messageId,
+      moduleId,
+      done,
+      abort: new AbortController(),
+      finish: () => {
+        activeRuns.delete(record);
+        finish();
+      },
+    };
+    activeRuns.add(record);
+    return record;
   }
 
   function getModuleDebugName(moduleId = DEFAULT_MODULE_ID) {
@@ -723,9 +762,12 @@ export function createTrackerActions(options: {
     messageId,
     notifySchemaMismatch = true,
     moduleId = DEFAULT_MODULE_ID,
+    run,
   ) => {
-    const { schemaPresetKey: messageSchemaPresetKey, currentTracker } = getTrackerSchemaAndRenderState(messageId, moduleId);
-    const prepared = await prepareTrackerGeneration(messageId, { schemaPresetKey: messageSchemaPresetKey, moduleId });
+    const { schemaPresetKey: messageSchemaPresetKey } = getTrackerSchemaAndRenderState(messageId, moduleId);
+    const prepared = await prepareTrackerGeneration(messageId, { schemaPresetKey: messageSchemaPresetKey, moduleId, run });
+    // Read after the wait so a regeneration that waited builds on the latest stored tracker.
+    const { currentTracker } = getTrackerSchemaAndRenderState(messageId, moduleId);
     if (notifySchemaMismatch) {
       notifyIfExistingTrackerUsesOlderSchema(prepared.settings, messageSchemaPresetKey, moduleId);
     }
@@ -1066,25 +1108,23 @@ export function createTrackerActions(options: {
   function cancelIfPending(messageId: number, moduleId?: string): boolean {
     const runKeys = moduleId
       ? [makeTrackerRunKey(messageId, moduleId)]
-      : [...pendingSequences.keys(), ...pendingRequestsByRun.keys()]
-        .filter((key, index, keys) => key.startsWith(`${messageId}:`) && keys.indexOf(key) === index);
+      : [...pendingRequestsByRun.keys()].filter((key) => key.startsWith(`${messageId}:`));
     let cancelled = false;
 
     for (const runKey of runKeys) {
-      const token = pendingSequences.get(runKey);
       const requestId = pendingRequestsByRun.get(runKey);
-
       if (requestId) {
         cancelRequestId(requestId);
         cancelled = true;
       }
+    }
 
-      if (!token) {
-        continue;
+    const chatId = getActiveChatId();
+    for (const record of activeRuns) {
+      if (record.chatId === chatId && record.messageId === messageId && (!moduleId || record.moduleId === moduleId)) {
+        record.abort.abort();
+        cancelled = true;
       }
-
-      token.cancelled = true;
-      cancelled = true;
     }
 
     if (!moduleId && pendingRequests.has(messageId)) {
@@ -1117,6 +1157,7 @@ export function createTrackerActions(options: {
     recreateCleanupTarget,
   } = createContextMenuTrackerActions({
     cancelIfPending,
+    beginRun,
     prepareExistingTrackerGeneration,
     requestStructuredTrackerContent,
     persistResolvedTrackerUpdate,
@@ -1423,13 +1464,67 @@ export function createTrackerActions(options: {
     }
   }
 
-  async function prepareTrackerGeneration(messageId: number, options?: { schemaPresetKey?: string; moduleId?: string }) {
+  /**
+   * Waits for in-flight runs (same chat) whose snapshots this run is about to read: eligible chained targets on the
+   * same or an earlier message, and its own Module on an earlier message. Only runs already registered are awaited,
+   * so waits always point from later- to earlier-started runs and cannot deadlock.
+   */
+  function selectRunsToWaitFor(messageId: number, moduleId: string, run: RunWaitContext): RunRecord[] {
+    const allModules = settingsManager.getSettings().modules ?? [];
+    const currentModule = getTrackerModule(settingsManager.getSettings(), moduleId);
+    const resolved = resolveTrackerModuleIncludeEntries(currentModule, allModules).filter((r) => r.eligible && r.entry.count > 0);
+    const chainedTargets = new Set(resolved.filter((r) => !r.isSelf).map((r) => r.entry.target));
+    const readsSelf = resolved.some((r) => r.isSelf);
+
+    return [...activeRuns].filter(
+      (other) =>
+        other !== run.record &&
+        other.chatId === run.record.chatId &&
+        ((chainedTargets.has(other.moduleId) && other.messageId <= messageId) ||
+          (readsSelf && other.moduleId === moduleId && other.messageId < messageId)),
+    );
+  }
+
+  /** Waits for each run in turn, ending early with an AbortError if the waiting run itself is cancelled. */
+  async function waitForRuns(awaited: RunRecord[], run: RunWaitContext) {
+    const { signal } = run.record.abort;
+    const modules = settingsManager.getSettings().modules ?? [];
+    for (const other of awaited) {
+      run.setPhase(`waiting for ${modules.find((m) => m.id === other.moduleId)?.name ?? other.moduleId}`);
+      let onAbort!: () => void;
+      const aborted = new Promise<never>((_, reject) => {
+        onAbort = () => reject(Object.assign(new Error('Cancelled while waiting.'), { name: 'AbortError' }));
+        if (signal.aborted) onAbort();
+        else signal.addEventListener('abort', onAbort, { once: true });
+      });
+      try {
+        await Promise.race([other.done, aborted]);
+      } finally {
+        signal.removeEventListener('abort', onAbort);
+      }
+    }
+  }
+
+  async function prepareTrackerGeneration(
+    messageId: number,
+    options?: { schemaPresetKey?: string; moduleId?: string; run?: RunWaitContext },
+  ) {
     const message = globalContext.chat[messageId];
     if (!message) {
       throw new Error(`Message with ID ${messageId} not found.`);
     }
 
     const moduleId = options?.moduleId ?? DEFAULT_MODULE_ID;
+    // Only await when there is something to wait for, so the no-wait path keeps its synchronous start.
+    const awaited = options?.run ? selectRunsToWaitFor(messageId, moduleId, options.run) : [];
+    if (options?.run && awaited.length > 0) {
+      await waitForRuns(awaited, options.run);
+      // The chat may have changed or shifted while waiting; never read from or write into a different message.
+      if (globalContext.chat[messageId] !== message || getActiveChatId() !== options.run.record.chatId) {
+        throw Object.assign(new Error('Chat changed while waiting.'), { name: 'AbortError' });
+      }
+      options.run.setPhase(PREPARING_PHASE);
+    }
     const settings = getSettingsForTrackerModule(settingsManager.getSettings(), moduleId);
     const context = SillyTavern.getContext();
     const chatMetadata = context.chatMetadata;
@@ -1571,6 +1666,11 @@ export function createTrackerActions(options: {
     // Chat-completion paths still need the tracker prompt injected as a standalone system message.
     if (librarySystemPrompt && apiMap.selected !== 'textgenerationwebui') {
       messages = insertSystemPromptMessage(messages, librarySystemPrompt.content);
+    }
+
+    // A cancel that landed while preparing (no wait) must end the run before any request is sent.
+    if (options?.run?.record.abort.signal.aborted) {
+      throw Object.assign(new Error('Cancelled while preparing.'), { name: 'AbortError' });
     }
 
     return {
@@ -1745,11 +1845,8 @@ export function createTrackerActions(options: {
     const mainButton = messageBlock?.querySelector('.mes_ztracker_button');
     const regenerateButton = findRenderedModuleBlock(messageBlock, moduleId)?.querySelector('.ztracker-regenerate-button');
     const detailsState = captureDetailsState(id);
-    const token = { cancelled: false };
-    const runKey = makeTrackerRunKey(id, moduleId);
+    const record = beginRun(id, moduleId);
     let activeSchemaPresetLabel: string | undefined;
-
-    pendingSequences.set(runKey, token);
 
     try {
       mainButton?.classList.add('spinning');
@@ -1765,8 +1862,11 @@ export function createTrackerActions(options: {
           chatHtmlValue,
           messages,
           worldInfo,
-        } = await prepareTrackerGeneration(id, { moduleId });
-        if (token.cancelled) {
+        } = await prepareTrackerGeneration(id, {
+          moduleId,
+          run: { record, setPhase: progress.setPhase },
+        });
+        if (record.abort.signal.aborted) {
           return false;
         }
         activeSchemaPresetLabel = settings.schemaPresets[schemaPresetKey]?.name ?? schemaPresetKey;
@@ -1787,7 +1887,7 @@ export function createTrackerActions(options: {
           makeRequest,
         })) as ExtractedData['content'];
 
-        if (token.cancelled) {
+        if (record.abort.signal.aborted) {
           return false;
         }
 
@@ -1817,7 +1917,7 @@ export function createTrackerActions(options: {
       }
       return false;
     } finally {
-      pendingSequences.delete(runKey);
+      record.finish();
       mainButton?.classList.remove('spinning');
       regenerateButton?.classList.remove('spinning');
     }
@@ -1832,9 +1932,7 @@ export function createTrackerActions(options: {
     const detailsState = captureDetailsState(id);
     let activeSchemaPresetLabel: string | undefined;
 
-    const token = { cancelled: false };
-  const runKey = makeTrackerRunKey(id, moduleId);
-  pendingSequences.set(runKey, token);
+    const record = beginRun(id, moduleId);
 
     try {
       mainButton?.classList.add('spinning');
@@ -1850,8 +1948,11 @@ export function createTrackerActions(options: {
           chatHtmlValue,
           messages,
           worldInfo,
-        } = await prepareTrackerGeneration(id, { moduleId });
-        if (token.cancelled) {
+        } = await prepareTrackerGeneration(id, {
+          moduleId,
+          run: { record, setPhase: progress.setPhase },
+        });
+        if (record.abort.signal.aborted) {
           return false;
         }
         activeSchemaPresetLabel = settings.schemaPresets[schemaPresetKey]?.name ?? schemaPresetKey;
@@ -1870,7 +1971,7 @@ export function createTrackerActions(options: {
         let trackerData: any = {};
 
         for (const [partIndex, partKey] of partsOrder.entries()) {
-          if (token.cancelled) break;
+          if (record.abort.signal.aborted) break;
 
           progress.setPart(`part ${partIndex + 1}/${partsOrder.length}`);
           progress.setPhase(WAITING_FOR_MODEL_PHASE);
@@ -1902,7 +2003,7 @@ export function createTrackerActions(options: {
           trackerData = mergeTrackerPart(trackerData, partKey, partResponse);
         }
 
-        if (token.cancelled) {
+        if (record.abort.signal.aborted) {
           return false;
         }
 
@@ -1935,7 +2036,7 @@ export function createTrackerActions(options: {
       }
       return false;
     } finally {
-      pendingSequences.delete(runKey);
+      record.finish();
       mainButton?.classList.remove('spinning');
       regenerateButton?.classList.remove('spinning');
     }
